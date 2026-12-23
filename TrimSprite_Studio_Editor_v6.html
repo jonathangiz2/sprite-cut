@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Removedor de Offsets y Re-empacador de Sprite Sheet</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- JSZip for Exporting ZIP if needed -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+        /* Style for checkered canvas background to display transparency */
+        .checkered-bg {
+            background-color: #1e293b;
+            background-image: 
+                linear-gradient(45deg, #334155 25%, transparent 25%), 
+                linear-gradient(-45deg, #334155 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #334155 75%), 
+                linear-gradient(-45deg, transparent 75%, #334155 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        /* Crisp rendering for pixel art & high quality sprites */
+        canvas {
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -webkit-crisp-edges;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex justify-between items-center">
+        <div class="flex items-center space-x-3">
+            <div class="p-2 bg-indigo-600 rounded-lg">
+                <i data-lucide="grid" class="w-6 h-6 text-white"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg text-white">TrimSprite Studio</h1>
+                <p class="text-xs text-slate-400">Elimina Offsets / Padding / Spacing conservando el 100% de la calidad original</p>
+            </div>
+        </div>
+        <div class="flex items-center space-x-2 text-xs text-slate-400 bg-slate-800 px-3 py-1.5 rounded-md border border-slate-700">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+            <span>Procesamiento 100% local (sin pérdida)</span>
+        </div>
+    </header>
+
+    <!-- Main App Layout -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        
+        <!-- Sidebar Controls -->
+        <aside class="w-full lg:w-96 bg-slate-900/90 border-r border-slate-800 p-5 flex flex-col space-y-6 overflow-y-auto">
+            
+            <!-- Step 1: Input Files -->
+            <div class="space-y-3">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-indigo-400 flex items-center gap-2">
+                    <i data-lucide="folder-open" class="w-4 h-4"></i> 1. Cargar Archivos
+                </h2>
+                
+                <!-- Image Upload -->
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Imagen Sprite Sheet (.png, .webp)</label>
+                    <div class="relative border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-lg p-3 text-center transition cursor-pointer bg-slate-800/50">
+                        <input type="file" id="imageInput" accept="image/*" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full">
+                        <div class="flex items-center justify-center gap-2 text-slate-400 text-xs" id="imageLabel">
+                            <i data-lucide="image" class="w-4 h-4 text-slate-400 id-icon"></i>
+                            <span class="truncate">Seleccionar o arrastrar imagen</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Atlas Data Upload -->
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Archivo Atlas / JSON / TXT</label>
+                    <div class="relative border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-lg p-3 text-center transition cursor-pointer bg-slate-800/50">
+                        <input type="file" id="atlasInput" accept=".json,.atlas,.txt" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full">
+                        <div class="flex items-center justify-center gap-2 text-slate-400 text-xs" id="atlasLabel">
+                            <i data-lucide="file-text" class="w-4 h-4 text-slate-400 id-icon"></i>
+                            <span class="truncate">Seleccionar JSON/Atlas (.json, .atlas, .txt)</span>
+                        </div>
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-1">Importa JSON con claves frame_1 y valores x, y, w, h; también Atlas LibGDX/Spine y TXT genéricos.</p>
+                <div class="mt-4 pt-4 border-t border-slate-800 space-y-3">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-indigo-300">Configuración manual de origen</h3>
+                    <p class="text-[10px] text-slate-500">Usa estos valores si NO cargas un .atlas/JSON. Si cargas un atlas, se usan sus coordenadas automáticamente.</p>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Total de frames</label>
+                            <input type="number" id="totalFramesInput" min="1" max="10000" value="72" class="w-full bg-slate-800 border border-slate-700 rounded-md px-2 py-2 text-xs text-slate-200">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Columnas de origen</label>
+                            <input type="number" id="sourceColsInput" min="1" max="512" value="8" class="w-full bg-slate-800 border border-slate-700 rounded-md px-2 py-2 text-xs text-slate-200">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Ancho de cada frame (px)</label>
+                            <input type="number" id="sourceFrameWidthInput" min="0" value="0" class="w-full bg-slate-800 border border-slate-700 rounded-md px-2 py-2 text-xs text-slate-200">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Alto de cada frame (px)</label>
+                            <input type="number" id="sourceFrameHeightInput" min="0" value="0" class="w-full bg-slate-800 border border-slate-700 rounded-md px-2 py-2 text-xs text-slate-200">
+                        </div>
+                    </div>
+                    <p class="text-[10px] text-slate-500">Ancho/alto 0 = se calculan desde el tamaño de la imagen y la grilla. Los frames manuales deben tener el mismo tamaño.</p>
+                </div>
+                </div>
+            </div>
+
+            <!-- Step 2: Output sheet configuration -->
+            <div class="space-y-4 pt-4 border-t border-slate-800">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-indigo-400 flex items-center gap-2">
+                    <i data-lucide="sliders" class="w-4 h-4"></i> 2. Configurar Nueva Sprite Sheet
+                </h2>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Modo de organización</label>
+                    <select id="layoutMode" class="w-full bg-slate-800 border border-slate-700 rounded-md px-3 py-2 text-xs text-slate-200">
+                        <option value="columns">Columnas configuradas</option>
+                        <option value="horizontal">Una fila horizontal</option>
+                        <option value="vertical">Una columna vertical</option>
+                        <option value="uniform">Celdas uniformes</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Columnas nuevas</label>
+                        <input type="number" id="colsNumberInput" min="1" max="512" value="8"
+                               class="w-full bg-slate-800 border border-slate-700 rounded-md px-2 py-2 text-xs text-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Separación (px)</label>
+                        <input type="number" id="gapInput" min="0" value="0" class="w-full bg-slate-800 border border-slate-700 rounded-md px-2 py-2 text-xs text-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Margen exterior (px)</label>
+                        <input type="number" id="paddingInput" min="0" value="0" class="w-full bg-slate-800 border border-slate-700 rounded-md px-2 py-2 text-xs text-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Ancho final (px)</label>
+                        <input type="number" id="outputWidthInput" min="0" placeholder="Automático" value="0" class="w-full bg-slate-800 border border-slate-700 rounded-md px-2 py-2 text-xs text-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Alto final (px)</label>
+                        <input type="number" id="outputHeightInput" min="0" placeholder="Automático" value="0" class="w-full bg-slate-800 border border-slate-700 rounded-md px-2 py-2 text-xs text-slate-200">
+                    </div>
+                </div>
+                <p class="text-[10px] text-slate-500">Ancho y alto en 0 = cálculo automático. Si indicas, por ejemplo, 2000 × 2000, se conserva ese tamaño exacto. Si los sprites no caben, se avisará antes de exportar.</p>
+                <div class="flex items-center space-x-2 pt-1">
+                    <input type="checkbox" id="autoTrimCheckbox" class="rounded bg-slate-800 border-slate-700 text-indigo-600 h-4 w-4">
+                    <label for="autoTrimCheckbox" class="text-xs text-slate-300 font-medium cursor-pointer">Auto-Trim Alfa (quitar bordes transparentes)</label>
+                </div>
+            </div>
+
+            <!-- Stats & Info Panel -->
+            <div class="bg-slate-800/60 rounded-lg p-3 border border-slate-800 space-y-2 text-xs">
+                <div class="flex justify-between text-slate-400">
+                    <span>Frames Detectados:</span>
+                    <span id="statFrames" class="font-mono text-slate-200">0</span>
+                </div>
+                <div class="flex justify-between text-slate-400">
+                    <span>Dimensiones Originales:</span>
+                    <span id="statOrigDim" class="font-mono text-slate-200">0 x 0</span>
+                </div>
+                <div class="flex justify-between text-slate-400">
+                    <span>Dimensiones Nuevas:</span>
+                    <span id="statNewDim" class="font-mono font-bold text-emerald-400">0 x 0</span>
+                </div>
+            </div>
+
+            <!-- Download / Export Actions -->
+            <div class="mt-auto pt-4 border-t border-slate-800 space-y-2">
+                <button id="downloadBtn" disabled class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 font-medium text-sm text-white rounded-lg flex items-center justify-center gap-2 shadow-lg transition">
+                    <i data-lucide="download" class="w-4 h-4"></i> Descargar Nueva Sprite Sheet
+                </button>
+                <button id="copyImageBtn" disabled class="w-full py-2 px-4 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:border-slate-800 disabled:text-slate-600 text-xs text-slate-300 rounded-lg flex items-center justify-center gap-2 transition">
+                    <i data-lucide="image" class="w-4 h-4"></i> Copiar Imagen PNG
+                </button>
+                <button id="downloadAtlasBtn" disabled class="w-full py-2 px-4 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:border-slate-800 disabled:text-slate-600 text-xs text-slate-300 rounded-lg flex items-center justify-center gap-2 transition">
+                    <i data-lucide="file-json" class="w-4 h-4"></i> Descargar Nuevo Atlas (JSON)
+                </button>
+                <button id="copyAtlasBtn" disabled class="w-full py-2 px-4 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:border-slate-800 disabled:text-slate-600 text-xs text-slate-300 rounded-lg flex items-center justify-center gap-2 transition">
+                    <i data-lucide="copy" class="w-4 h-4"></i> Copiar Nuevo Atlas
+                </button>
+                <textarea id="atlasPreview" readonly spellcheck="false" placeholder="{ &quot;frame_1&quot;: { &quot;x&quot;: 0, &quot;y&quot;: 0, &quot;w&quot;: 200, &quot;h&quot;: 200 } }"
+                    class="w-full h-28 resize-y bg-slate-950 border border-slate-700 rounded-md p-2 text-[10px] font-mono text-slate-400"></textarea>
+                <p id="copyStatus" class="text-[10px] text-emerald-400 min-h-3"></p>
+            </div>
+        </aside>
+
+        <!-- Main Preview Area -->
+        <main class="flex-1 bg-slate-950 flex flex-col relative overflow-hidden">
+            
+            <!-- Toolbar Top -->
+            <div class="bg-slate-900/60 border-b border-slate-800/80 px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-10 backdrop-blur-sm">
+                <div class="flex items-center space-x-2">
+                    <button id="tabPreview" class="px-3 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white">Resultado Final</button>
+                    <button id="tabOriginal" class="px-3 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Original + Debug Atlas</button>
+                    <button id="tabAnim" class="px-3 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 flex items-center gap-1">
+                        <i data-lucide="play" class="w-3.5 h-3.5 text-emerald-400"></i> Reproductor Animación
+                    </button>
+                </div>
+
+                <div class="flex items-center space-x-3">
+                    <!-- Toggle Show Frames / Grid -->
+                    <label class="flex items-center space-x-1.5 text-xs text-slate-300 cursor-pointer bg-slate-800/80 px-2 py-1 rounded border border-slate-700 hover:bg-slate-700">
+                        <input type="checkbox" id="showBordersCheckbox" checked class="rounded text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5">
+                        <span>Mostrar Guías/Cortes</span>
+                    </label>
+
+                    <div class="flex items-center space-x-1 border-l border-slate-800 pl-3">
+                        <button id="zoomOut" class="p-1 hover:bg-slate-800 rounded text-slate-400"><i data-lucide="zoom-out" class="w-4 h-4"></i></button>
+                        <span id="zoomVal" class="text-xs font-mono text-slate-300 w-12 text-center">100%</span>
+                        <button id="zoomIn" class="p-1 hover:bg-slate-800 rounded text-slate-400"><i data-lucide="zoom-in" class="w-4 h-4"></i></button>
+                        <button id="zoomReset" class="p-1 hover:bg-slate-800 rounded text-slate-400 text-xs"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Canvas Container -->
+            <div class="flex-1 overflow-auto p-8 checkered-bg flex items-center justify-center relative" id="canvasScrollContainer">
+                
+                <!-- Final Processed Canvas -->
+                <div id="processedView" class="relative">
+                    <canvas id="outputCanvas" class="shadow-2xl rounded border border-slate-700/50 block"></canvas>
+                </div>
+
+                <!-- Original Canvas Viewer + Bounding Boxes -->
+                <div id="originalView" class="relative hidden">
+                    <canvas id="originalCanvas" class="shadow-2xl rounded border border-slate-700/50 block"></canvas>
+                </div>
+
+                <!-- Animation Player View -->
+                <div id="animView" class="relative hidden flex-col items-center justify-center p-4 bg-slate-900/90 rounded-xl border border-slate-800 shadow-2xl max-w-xl w-full">
+                    <div class="relative checkered-bg p-6 rounded-lg border border-slate-700 min-h-[220px] min-w-[220px] flex items-center justify-center overflow-hidden mb-4">
+                        <canvas id="animCanvas" class="max-w-full max-h-[300px] object-contain"></canvas>
+                    </div>
+
+                    <!-- Animation Player Controls -->
+                    <div class="w-full bg-slate-800/80 p-3 rounded-lg border border-slate-700 flex flex-col gap-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-2">
+                                <button id="playBtn" class="p-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition flex items-center justify-center">
+                                    <i data-lucide="play" id="playIcon" class="w-5 h-5"></i>
+                                </button>
+                                <button id="prevFrameBtn" class="p-1.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded">
+                                    <i data-lucide="skip-back" class="w-4 h-4"></i>
+                                </button>
+                                <button id="nextFrameBtn" class="p-1.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded">
+                                    <i data-lucide="skip-forward" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+
+                            <div class="text-xs font-mono text-slate-300 bg-slate-900 px-3 py-1.5 rounded border border-slate-700">
+                                Frame: <span id="currentFrameNum" class="text-emerald-400 font-bold">1</span> / <span id="totalFramesNum">0</span>
+                            </div>
+                        </div>
+
+                        <!-- Speed Controls -->
+                        <div class="flex items-center space-x-3 pt-2 border-t border-slate-700/60">
+                            <label class="text-xs text-slate-400 whitespace-nowrap">Velocidad (FPS):</label>
+                            <input type="range" id="fpsInput" min="1" max="60" value="12" class="w-full accent-emerald-500 h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                            <span id="fpsVal" class="text-xs font-mono text-slate-300 w-8">12</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Empty State Placeholder -->
+                <div id="emptyState" class="text-center p-8 max-w-sm">
+                    <div class="w-16 h-16 bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-4 text-slate-500 border border-slate-700">
+                        <i data-lucide="layers" class="w-8 h-8"></i>
+                    </div>
+                    <h3 class="text-slate-200 font-semibold mb-1">Carga tu Sprite Sheet y Atlas</h3>
+                    <p class="text-xs text-slate-400">Sube la imagen `.png` y su correspondiente `.atlas` o `.json` para eliminar márgenes y espacios manteniendo la calidad intacta.</p>
+                </div>
+            </div>
+
+            <!-- Frame List Modal / Bottom Sheet -->
+            <div id="frameListContainer" class="bg-slate-900 border-t border-slate-800 max-h-36 overflow-y-auto p-3 hidden">
+                <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Frames extraídos</div>
+                <div id="frameBadges" class="flex flex-wrap gap-1.5"></div>
+            </div>
+        </main>
+    </div>
+
+    <!-- JavaScript Application Logic -->
+    <script>
+        // State Management
+        const state = {
+            image: null,
+            imageLoaded: false,
+            atlasData: null,
+            frames: [],
+            zoom: 1,
+            activeTab: 'preview', // 'preview', 'original', 'anim'
+            cols: 8,
+            sourceCols: 8,
+            manualTotalFrames: 72,
+            processedSourceFrames: [],
+            layoutMode: 'columns',
+            gap: 0,
+            padding: 0,
+            autoTrim: false,
+            showBorders: true,
+            newAtlasData: [],
+            // Animation Player State
+            isPlaying: false,
+            currentFrameIdx: 0,
+            fps: 12,
+            animTimer: null
+        };
+
+        // DOM Elements
+        const imageInput = document.getElementById('imageInput');
+        const atlasInput = document.getElementById('atlasInput');
+        const imageLabel = document.getElementById('imageLabel');
+        const atlasLabel = document.getElementById('atlasLabel');
+        
+        const colsNumberInput = document.getElementById('colsNumberInput');
+        const totalFramesInput = document.getElementById('totalFramesInput');
+        const sourceColsInput = document.getElementById('sourceColsInput');
+        const sourceFrameWidthInput = document.getElementById('sourceFrameWidthInput');
+        const sourceFrameHeightInput = document.getElementById('sourceFrameHeightInput');
+        const outputWidthInput = document.getElementById('outputWidthInput');
+        const outputHeightInput = document.getElementById('outputHeightInput');
+        const atlasPreview = document.getElementById('atlasPreview');
+        const copyAtlasBtn = document.getElementById('copyAtlasBtn');
+        const copyStatus = document.getElementById('copyStatus');
+        const layoutModeSelect = document.getElementById('layoutMode');
+        const gapInput = document.getElementById('gapInput');
+        const paddingInput = document.getElementById('paddingInput');
+        const autoTrimCheckbox = document.getElementById('autoTrimCheckbox');
+        const showBordersCheckbox = document.getElementById('showBordersCheckbox');
+        
+        const outputCanvas = document.getElementById('outputCanvas');
+        const originalCanvas = document.getElementById('originalCanvas');
+        const animCanvas = document.getElementById('animCanvas');
+        
+        const emptyState = document.getElementById('emptyState');
+        const processedView = document.getElementById('processedView');
+        const originalView = document.getElementById('originalView');
+        const animView = document.getElementById('animView');
+        
+        const statFrames = document.getElementById('statFrames');
+        const statOrigDim = document.getElementById('statOrigDim');
+        const statNewDim = document.getElementById('statNewDim');
+        
+        const downloadBtn = document.getElementById('downloadBtn');
+        const copyImageBtn = document.getElementById('copyImageBtn');
+        const downloadAtlasBtn = document.getElementById('downloadAtlasBtn');
+        const tabPreview = document.getElementById('tabPreview');
+        const tabOriginal = document.getElementById('tabOriginal');
+        const tabAnim = document.getElementById('tabAnim');
+        
+        const zoomIn = document.getElementById('zoomIn');
+        const zoomOut = document.getElementById('zoomOut');
+        const zoomReset = document.getElementById('zoomReset');
+        const zoomVal = document.getElementById('zoomVal');
+
+        // Anim Player Elements
+        const playBtn = document.getElementById('playBtn');
+        const playIcon = document.getElementById('playIcon');
+        const prevFrameBtn = document.getElementById('prevFrameBtn');
+        const nextFrameBtn = document.getElementById('nextFrameBtn');
+        const currentFrameNum = document.getElementById('currentFrameNum');
+        const totalFramesNum = document.getElementById('totalFramesNum');
+        const fpsInput = document.getElementById('fpsInput');
+        const fpsVal = document.getElementById('fpsVal');
+
+        // Initialize Icons
+        lucide.createIcons();
+
+        // Canvas Context Config
+        const outCtx = outputCanvas.getContext('2d');
+        const origCtx = originalCanvas.getContext('2d');
+        const animCtx = animCanvas.getContext('2d');
+
+        function setCrispCanvas(ctx) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.webkitImageSmoothingEnabled = false;
+            ctx.mozImageSmoothingEnabled = false;
+            ctx.msImageSmoothingEnabled = false;
+        }
+
+        // --- Event Listeners ---
+
+        imageInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        state.image = img;
+                        state.imageLoaded = true;
+                        imageLabel.querySelector('span').innerText = file.name;
+                        const icon = imageLabel.querySelector('svg, i');
+                        if (icon) icon.classList.add('text-emerald-400');
+                        processAndRender();
+                    };
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        atlasInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    try {
+                        const content = event.target.result;
+                        state.frames = parseAtlasContent(content);
+                        state.manualTotalFrames = state.frames.length;
+                        totalFramesInput.value = state.frames.length;
+                        atlasLabel.querySelector('span').innerText = file.name;
+                        const icon = atlasLabel.querySelector('svg, i');
+                        if (icon) icon.classList.add('text-emerald-400');
+                        processAndRender();
+                    } catch (err) {
+                        alert('Error parseando el archivo atlas: ' + err.message);
+                    }
+                };
+                reader.readAsText(file);
+            }
+        });
+
+        colsNumberInput.addEventListener('input', (e) => {
+            state.cols = Math.max(1, Math.min(512, parseInt(e.target.value) || 1));
+            processAndRender();
+        });
+
+        totalFramesInput.addEventListener('input', (e) => {
+            state.manualTotalFrames = Math.max(1, Math.min(10000, parseInt(e.target.value) || 1));
+            // Manual grid settings are used only when no atlas has been imported.
+            if (state.frames.length === 0) processAndRender();
+        });
+
+        sourceColsInput.addEventListener('input', (e) => {
+            state.sourceCols = Math.max(1, Math.min(512, parseInt(e.target.value) || 1));
+            if (state.frames.length === 0) processAndRender();
+        });
+        [sourceFrameWidthInput, sourceFrameHeightInput].forEach(input => {
+            input.addEventListener('input', () => {
+                if (state.frames.length === 0) processAndRender();
+            });
+        });
+        [outputWidthInput, outputHeightInput].forEach(input => {
+            input.addEventListener('input', processAndRender);
+        });
+
+        layoutModeSelect.addEventListener('change', (e) => {
+            state.layoutMode = e.target.value;
+            processAndRender();
+        });
+
+        gapInput.addEventListener('input', (e) => {
+            state.gap = parseInt(e.target.value) || 0;
+            processAndRender();
+        });
+
+        paddingInput.addEventListener('input', (e) => {
+            state.padding = parseInt(e.target.value) || 0;
+            processAndRender();
+        });
+
+        autoTrimCheckbox.addEventListener('change', (e) => {
+            state.autoTrim = e.target.checked;
+            processAndRender();
+        });
+
+        showBordersCheckbox.addEventListener('change', (e) => {
+            state.showBorders = e.target.checked;
+            processAndRender();
+        });
+
+        // Tabs Switching
+        function resetTabs() {
+            [tabPreview, tabOriginal, tabAnim].forEach(tab => {
+                tab.className = "px-3 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 flex items-center gap-1";
+            });
+            processedView.classList.add('hidden');
+            originalView.classList.add('hidden');
+            animView.classList.add('hidden');
+            stopAnimation();
+        }
+
+        tabPreview.addEventListener('click', () => {
+            resetTabs();
+            state.activeTab = 'preview';
+            tabPreview.className = "px-3 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white flex items-center gap-1";
+            processedView.classList.remove('hidden');
+        });
+
+        tabOriginal.addEventListener('click', () => {
+            resetTabs();
+            state.activeTab = 'original';
+            tabOriginal.className = "px-3 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white flex items-center gap-1";
+            originalView.classList.remove('hidden');
+        });
+
+        tabAnim.addEventListener('click', () => {
+            resetTabs();
+            state.activeTab = 'anim';
+            tabAnim.className = "px-3 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white flex items-center gap-1";
+            animView.classList.remove('hidden');
+            state.currentFrameIdx = 0;
+            renderAnimFrame();
+            startAnimation();
+        });
+
+        // Animation Player Controls
+        playBtn.addEventListener('click', () => {
+            if (state.isPlaying) {
+                stopAnimation();
+            } else {
+                startAnimation();
+            }
+        });
+
+        prevFrameBtn.addEventListener('click', () => {
+            stopAnimation();
+            if (state.newAtlasData.length === 0) return;
+            state.currentFrameIdx = (state.currentFrameIdx - 1 + state.newAtlasData.length) % state.newAtlasData.length;
+            renderAnimFrame();
+        });
+
+        nextFrameBtn.addEventListener('click', () => {
+            stopAnimation();
+            if (state.newAtlasData.length === 0) return;
+            state.currentFrameIdx = (state.currentFrameIdx + 1) % state.newAtlasData.length;
+            renderAnimFrame();
+        });
+
+        fpsInput.addEventListener('input', (e) => {
+            state.fps = parseInt(e.target.value);
+            fpsVal.innerText = state.fps;
+            if (state.isPlaying) {
+                stopAnimation();
+                startAnimation();
+            }
+        });
+
+        function startAnimation() {
+            if (state.newAtlasData.length === 0) return;
+            state.isPlaying = true;
+            playIcon.setAttribute('data-lucide', 'pause');
+            lucide.createIcons();
+            
+            clearInterval(state.animTimer);
+            state.animTimer = setInterval(() => {
+                state.currentFrameIdx = (state.currentFrameIdx + 1) % state.newAtlasData.length;
+                renderAnimFrame();
+            }, 1000 / state.fps);
+        }
+
+        function stopAnimation() {
+            state.isPlaying = false;
+            clearInterval(state.animTimer);
+            playIcon.setAttribute('data-lucide', 'play');
+            lucide.createIcons();
+        }
+
+        function renderAnimFrame() {
+            if (state.newAtlasData.length === 0 || !outputCanvas) return;
+            
+            const frame = state.newAtlasData[state.currentFrameIdx];
+            if (!frame) return;
+
+            animCanvas.width = frame.w;
+            animCanvas.height = frame.h;
+            setCrispCanvas(animCtx);
+            animCtx.clearRect(0, 0, frame.w, frame.h);
+
+            // Draw current frame cropped directly from original image source
+            animCtx.drawImage(
+                outputCanvas, 
+                frame.x, frame.y, frame.w, frame.h, 
+                0, 0, frame.w, frame.h
+            );
+
+            currentFrameNum.innerText = state.currentFrameIdx + 1;
+            totalFramesNum.innerText = state.newAtlasData.length;
+        }
+
+        // Zoom Controls
+        zoomIn.addEventListener('click', () => setZoom(state.zoom * 1.25));
+        zoomOut.addEventListener('click', () => setZoom(state.zoom / 1.25));
+        zoomReset.addEventListener('click', () => setZoom(1));
+
+        function setZoom(val) {
+            state.zoom = Math.min(Math.max(val, 0.2), 8);
+            zoomVal.innerText = `${Math.round(state.zoom * 100)}%`;
+            outputCanvas.style.transform = `scale(${state.zoom})`;
+            outputCanvas.style.transformOrigin = 'center center';
+            originalCanvas.style.transform = `scale(${state.zoom})`;
+            originalCanvas.style.transformOrigin = 'center center';
+        }
+
+        // --- Atlas Parsing Algorithm ---
+
+        function parseAtlasContent(content) {
+            let frames = [];
+
+            // Formato de texto propio: frame_1{ x: 0, y: 0, w: 200, h: 200 }
+            const customBlocks = [...content.matchAll(/([\w.-]+)\s*\{([^}]*)\}/g)];
+            if (customBlocks.length > 0) {
+                frames = customBlocks.map(([whole, name, body]) => {
+                    const values = {};
+                    for (const match of body.matchAll(/\b(x|y|w|h)\s*:\s*(-?\d+)/g)) {
+                        values[match[1]] = Number(match[2]);
+                    }
+                    return { name, x: values.x, y: values.y, w: values.w, h: values.h };
+                }).filter(f => ['x', 'y', 'w', 'h'].every(k => Number.isFinite(f[k])) && f.w > 0 && f.h > 0);
+                if (frames.length > 0) return frames;
+            }
+
+            try {
+                const json = JSON.parse(content);
+                // Minimal format: [{x, y, w, h}, ...]
+                // Also accept TexturePacker-style JSON for importing older atlases.
+                const sourceFrames = Array.isArray(json)
+                    ? json
+                    : (Array.isArray(json.frames)
+                        ? json.frames
+                        : (json.frames && typeof json.frames === 'object'
+                            ? Object.entries(json.frames).map(([name, value]) => ({ name, ...value }))
+                            : (json && typeof json === 'object'
+                                ? Object.entries(json).map(([name, value]) => ({ name, ...value }))
+                                : [])));
+
+                frames = sourceFrames.map((item, idx) => {
+                    const rect = item.frame || item;
+                    return {
+                        name: item.name || item.filename || `frame_${idx + 1}`,
+                        x: Number(rect.x),
+                        y: Number(rect.y),
+                        w: Number(rect.w),
+                        h: Number(rect.h)
+                    };
+                }).filter(f =>
+                    Number.isFinite(f.x) && Number.isFinite(f.y) &&
+                    Number.isFinite(f.w) && Number.isFinite(f.h) &&
+                    f.w > 0 && f.h > 0
+                );
+
+                if (frames.length > 0) return frames;
+            } catch (e) {}
+
+            const lines = content.split(/\r?\n/);
+            let currentFrame = null;
+
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (!line) continue;
+
+                if (!line.includes(':') && !line.endsWith('.png')) {
+                    if (currentFrame && currentFrame.w !== undefined) {
+                        frames.push(currentFrame);
+                    }
+                    currentFrame = { name: line };
+                    continue;
+                }
+
+                if (currentFrame) {
+                    if (line.startsWith('bounds:') || line.startsWith('xy:') || line.startsWith('rect:')) {
+                        const parts = line.split(':')[1].split(',').map(s => parseInt(s.trim()));
+                        if (parts.length >= 4) {
+                            currentFrame.x = parts[0];
+                            currentFrame.y = parts[1];
+                            currentFrame.w = parts[2];
+                            currentFrame.h = parts[3];
+                        } else if (parts.length === 2 && line.startsWith('xy:')) {
+                            currentFrame.x = parts[0];
+                            currentFrame.y = parts[1];
+                        }
+                    } else if (line.startsWith('size:')) {
+                        const parts = line.split(':')[1].split(',').map(s => parseInt(s.trim()));
+                        if (parts.length === 2) {
+                            currentFrame.w = parts[0];
+                            currentFrame.h = parts[1];
+                        }
+                    }
+                }
+            }
+
+            if (currentFrame && currentFrame.w !== undefined) {
+                frames.push(currentFrame);
+            }
+
+            if (frames.length === 0) {
+                lines.forEach((line, idx) => {
+                    const parts = line.split(/[\s,;]+/);
+                    if (parts.length >= 4) {
+                        const nums = parts.filter(p => !isNaN(parseInt(p))).map(p => parseInt(p));
+                        if (nums.length >= 4) {
+                            frames.push({
+                                name: `frame_${idx}`,
+                                x: nums[0],
+                                y: nums[1],
+                                w: nums[2],
+                                h: nums[3]
+                            });
+                        }
+                    }
+                });
+            }
+
+            if (frames.length === 0) {
+                throw new Error("No se detectaron datos de frames válidos en el archivo.");
+            }
+
+            return frames;
+        }
+
+        // --- Auto Alpha Trim ---
+        function getTrimmedBounds(img, frame) {
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = frame.w;
+            tempCanvas.height = frame.h;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.drawImage(img, frame.x, frame.y, frame.w, frame.h, 0, 0, frame.w, frame.h);
+
+            const imgData = tempCtx.getImageData(0, 0, frame.w, frame.h);
+            const data = imgData.data;
+
+            let minX = frame.w, minY = frame.h, maxX = 0, maxY = 0;
+            let hasAlpha = false;
+
+            for (let y = 0; y < frame.h; y++) {
+                for (let x = 0; x < frame.w; x++) {
+                    const alpha = data[(y * frame.w + x) * 4 + 3];
+                    if (alpha > 0) {
+                        hasAlpha = true;
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+
+            if (!hasAlpha) return frame;
+
+            return {
+                x: frame.x + minX,
+                y: frame.y + minY,
+                w: maxX - minX + 1,
+                h: maxY - minY + 1
+            };
+        }
+
+        // --- Core Processing and Rendering ---
+
+        function processAndRender() {
+            if (!state.imageLoaded) return;
+
+            emptyState.style.display = 'none';
+
+            let framesToProcess;
+            if (state.frames.length > 0) {
+                // Imported atlas: preserve its exact frame rectangles.
+                framesToProcess = state.frames;
+            } else {
+                // No atlas: split the source image into a manually configured grid.
+                const manualCount = Math.max(1, state.manualTotalFrames || 1);
+                const manualCols = Math.max(1, Math.min(state.sourceCols || 1, manualCount));
+                const manualRows = Math.ceil(manualCount / manualCols);
+                const frameW = Math.max(0, parseInt(sourceFrameWidthInput.value) || Math.floor(state.image.width / manualCols));
+                const frameH = Math.max(0, parseInt(sourceFrameHeightInput.value) || Math.floor(state.image.height / manualRows));
+                if (frameW < 1 || frameH < 1) {
+                    alert('La cantidad de frames/columnas es demasiado grande para las dimensiones de esta imagen.');
+                    return;
+                }
+                framesToProcess = Array.from({ length: manualCount }, (_, i) => {
+                    const col = i % manualCols;
+                    const row = Math.floor(i / manualCols);
+                    return {
+                        name: `frame_${i}`,
+                        x: col * frameW,
+                        y: row * frameH,
+                        w: frameW,
+                        h: frameH
+                    };
+                });
+            }
+
+            // Render Original
+            originalCanvas.width = state.image.width;
+            originalCanvas.height = state.image.height;
+            setCrispCanvas(origCtx);
+            origCtx.drawImage(state.image, 0, 0);
+
+            origCtx.strokeStyle = '#38bdf8';
+            origCtx.lineWidth = 1;
+            framesToProcess.forEach((f) => {
+                origCtx.strokeRect(f.x, f.y, f.w, f.h);
+            });
+
+            // Process Frames
+            const processedFrames = framesToProcess.map(f => {
+                if (state.autoTrim) {
+                    const trimmed = getTrimmedBounds(state.image, f);
+                    return { ...f, ...trimmed };
+                }
+                return f;
+            });
+            state.processedSourceFrames = processedFrames;
+
+            let cols = state.cols;
+            if (state.layoutMode === 'horizontal') cols = processedFrames.length;
+            if (state.layoutMode === 'vertical') cols = 1;
+
+            const gap = Math.max(0, state.gap);
+            const pad = Math.max(0, state.padding);
+            const numCols = Math.max(1, Math.min(cols, processedFrames.length));
+            const placements = [];
+            let naturalWidth = 0;
+            let naturalHeight = 0;
+
+            if (state.layoutMode === 'uniform') {
+                const cellW = Math.max(...processedFrames.map(f => f.w));
+                const cellH = Math.max(...processedFrames.map(f => f.h));
+                const rows = Math.ceil(processedFrames.length / numCols);
+                naturalWidth = pad * 2 + numCols * cellW + (numCols - 1) * gap;
+                naturalHeight = pad * 2 + rows * cellH + (rows - 1) * gap;
+                processedFrames.forEach((f, i) => {
+                    const col = i % numCols;
+                    const row = Math.floor(i / numCols);
+                    placements.push({
+                        name: f.name,
+                        x: pad + col * (cellW + gap) + Math.floor((cellW - f.w) / 2),
+                        y: pad + row * (cellH + gap) + Math.floor((cellH - f.h) / 2),
+                        w: f.w, h: f.h
+                    });
+                });
+            } else {
+                const colWidths = new Array(numCols).fill(0);
+                const rowHeights = [];
+                let rowH = 0;
+                processedFrames.forEach((f, i) => {
+                    const col = i % numCols;
+                    if (col === 0 && i > 0) {
+                        rowHeights.push(rowH);
+                        rowH = 0;
+                    }
+                    colWidths[col] = Math.max(colWidths[col], f.w);
+                    rowH = Math.max(rowH, f.h);
+                });
+                rowHeights.push(rowH);
+
+                const colX = [pad];
+                for (let c = 1; c < numCols; c++) colX[c] = colX[c - 1] + colWidths[c - 1] + gap;
+                const rowY = [pad];
+                for (let r = 1; r < rowHeights.length; r++) rowY[r] = rowY[r - 1] + rowHeights[r - 1] + gap;
+
+                naturalWidth = colX[numCols - 1] + colWidths[numCols - 1] + pad;
+                naturalHeight = rowY[rowHeights.length - 1] + rowHeights[rowHeights.length - 1] + pad;
+                processedFrames.forEach((f, i) => {
+                    const col = i % numCols;
+                    const row = Math.floor(i / numCols);
+                    placements.push({ name: f.name, x: colX[col], y: rowY[row], w: f.w, h: f.h });
+                });
+            }
+
+            const requestedWidth = Math.max(0, parseInt(outputWidthInput.value) || 0);
+            const requestedHeight = Math.max(0, parseInt(outputHeightInput.value) || 0);
+            const newWidth = requestedWidth || naturalWidth;
+            const newHeight = requestedHeight || naturalHeight;
+            const maxRight = Math.max(...placements.map(f => f.x + f.w)) + pad;
+            const maxBottom = Math.max(...placements.map(f => f.y + f.h)) + pad;
+
+            if (maxRight > newWidth || maxBottom > newHeight) {
+                alert(`Los sprites no caben en el tamaño elegido (${newWidth} × ${newHeight}). Necesitas al menos ${Math.max(naturalWidth, maxRight)} × ${Math.max(naturalHeight, maxBottom)} px, o reduce columnas, margen o separación.`);
+                return;
+            }
+
+            outputCanvas.width = newWidth;
+            outputCanvas.height = newHeight;
+            setCrispCanvas(outCtx);
+            state.newAtlasData = placements;
+
+            placements.forEach((dest, i) => {
+                const src = processedFrames[i];
+                outCtx.drawImage(state.image, src.x, src.y, src.w, src.h, dest.x, dest.y, dest.w, dest.h);
+            });
+
+            // Draw optional Cuts/Borders Overlay
+            if (state.showBorders) {
+                outCtx.strokeStyle = '#f43f5e'; // Red cut line
+                outCtx.lineWidth = 1;
+                state.newAtlasData.forEach(f => {
+                    outCtx.strokeRect(f.x, f.y, f.w, f.h);
+                });
+            }
+
+            // Update Stats
+            statFrames.innerText = processedFrames.length;
+            statOrigDim.innerText = `${state.image.width} x ${state.image.height} px`;
+            statNewDim.innerText = `${newWidth} x ${newHeight} px`;
+
+            downloadBtn.disabled = false;
+            copyImageBtn.disabled = false;
+            downloadAtlasBtn.disabled = false;
+            copyAtlasBtn.disabled = false;
+            atlasPreview.value = buildAtlasJSON();
+
+            renderFrameBadges(processedFrames);
+
+            if (state.activeTab === 'anim') {
+                renderAnimFrame();
+            }
+        }
+
+        function renderFrameBadges(frames) {
+            const container = document.getElementById('frameBadges');
+            const parent = document.getElementById('frameListContainer');
+            parent.classList.remove('hidden');
+            container.innerHTML = '';
+
+            frames.forEach((f, idx) => {
+                const badge = document.createElement('button');
+                badge.className = "bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] px-2 py-0.5 rounded font-mono transition";
+                badge.innerText = `${f.name} (${f.w}x${f.h})`;
+                badge.addEventListener('click', () => {
+                    state.currentFrameIdx = idx;
+                    if (state.activeTab !== 'anim') {
+                        tabAnim.click();
+                    } else {
+                        renderAnimFrame();
+                    }
+                });
+                container.appendChild(badge);
+            });
+        }
+
+        // --- Download Actions ---
+
+        function createCleanExportCanvas() {
+            const cleanCanvas = document.createElement('canvas');
+            cleanCanvas.width = outputCanvas.width;
+            cleanCanvas.height = outputCanvas.height;
+            const cleanCtx = cleanCanvas.getContext('2d');
+            setCrispCanvas(cleanCtx);
+
+            // Exporta únicamente los sprites, sin las líneas de depuración.
+            state.newAtlasData.forEach((dest, i) => {
+                const src = state.processedSourceFrames[i];
+                if (!src) return;
+                cleanCtx.drawImage(
+                    state.image,
+                    src.x, src.y, src.w, src.h,
+                    dest.x, dest.y, dest.w, dest.h
+                );
+            });
+            return cleanCanvas;
+        }
+
+        downloadBtn.addEventListener('click', () => {
+            const cleanCanvas = createCleanExportCanvas();
+            const link = document.createElement('a');
+            link.download = 'nueva_spritesheet.png';
+            link.href = cleanCanvas.toDataURL('image/png');
+            link.click();
+        });
+
+        copyImageBtn.addEventListener('click', async () => {
+            if (!state.newAtlasData.length) return;
+            try {
+                if (!navigator.clipboard || !window.ClipboardItem) {
+                    throw new Error('clipboard-image-not-supported');
+                }
+                const cleanCanvas = createCleanExportCanvas();
+                const blob = await new Promise(resolve => cleanCanvas.toBlob(resolve, 'image/png'));
+                if (!blob) throw new Error('png-creation-failed');
+                await navigator.clipboard.write([
+                    new ClipboardItem({ 'image/png': blob })
+                ]);
+                copyStatus.textContent = 'Imagen PNG copiada al portapapeles.';
+            } catch (err) {
+                copyStatus.textContent = 'No se pudo copiar la imagen. El navegador debe permitir el portapapeles (normalmente en HTTPS); usa «Descargar Nueva Sprite Sheet» como alternativa.';
+            }
+        });
+
+        function buildAtlasJSON() {
+            // JSON compacto con cada frame como clave y solo x, y, w, h.
+            const atlas = {};
+            state.newAtlasData.forEach((f, index) => {
+                atlas[`frame_${index + 1}`] = {
+                    x: f.x,
+                    y: f.y,
+                    w: f.w,
+                    h: f.h
+                };
+            });
+            return JSON.stringify(atlas, null, 2);
+        }
+
+        downloadAtlasBtn.addEventListener('click', () => {
+            const atlasJSON = buildAtlasJSON();
+            const blob = new Blob([atlasJSON], { type: 'application/json;charset=utf-8' });
+            const link = document.createElement('a');
+            link.download = 'nuevo_atlas.json';
+            link.href = URL.createObjectURL(blob);
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        });
+
+        copyAtlasBtn.addEventListener('click', async () => {
+            const atlasJSON = buildAtlasJSON();
+            try {
+                await navigator.clipboard.writeText(atlasJSON);
+                copyStatus.textContent = 'Atlas JSON copiado al portapapeles.';
+            } catch (err) {
+                atlasPreview.value = atlasJSON;
+                atlasPreview.focus();
+                atlasPreview.select();
+                const copied = document.execCommand('copy');
+                copyStatus.textContent = copied
+                    ? 'Atlas copiado al portapapeles.'
+                    : 'No se pudo copiar automáticamente. Selecciona el texto del recuadro y cópialo.';
+            }
+        });
+    </script>
+</body>
+</html>
