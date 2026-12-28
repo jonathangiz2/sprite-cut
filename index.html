@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -14,7 +13,7 @@
     }
 
     body {
-      background-color: #000000;
+      background-color: #071126; /* Azul oscuro por defecto si no está tiles.png */
       color: #ffffff;
       font-family: 'Arial Black', Impact, 'Segoe UI', sans-serif;
       min-height: 100vh;
@@ -22,11 +21,43 @@
       flex-direction: column;
       align-items: center;
       padding: 2rem 1.25rem;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* Fondo de tiles 32x32 pegados y cubriendo exactamente la pantalla */
+    .tile-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background-color: #071126;
+      background-image: url('tiles.png');
+      background-repeat: repeat;
+      background-size: 32px 32px;
+      image-rendering: pixelated; /* Mantiene el estilo nítido de 32x32 */
+      animation: scroll-tiles 2.4s linear infinite;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    .tile-bg.loaded {
+      opacity: 1;
+    }
+
+    /* Movimiento diagonal hacia arriba y a la derecha (exactamente 32px para bucle perfecto) */
+    @keyframes scroll-tiles {
+      from {
+        background-position: 0px 0px;
+      }
+      to {
+        background-position: 32px -32px;
+      }
     }
 
     header {
       margin-bottom: 2.5rem;
       text-align: center;
+      z-index: 1;
     }
 
     /* Texto ancho blanco con contorno negro grueso */
@@ -38,7 +69,7 @@
       -webkit-text-stroke: 2px #000000;
       paint-order: stroke fill;
       text-shadow:
-        -2px -2px 0 #000,  
+        -2px -2px 0 #000,
          2px -2px 0 #000,
         -2px  2px 0 #000,
          2px  2px 0 #000,
@@ -56,6 +87,7 @@
       display: grid;
       grid-template-columns: 1fr;
       gap: 1.25rem;
+      z-index: 1;
     }
 
     @media (min-width: 768px) {
@@ -76,36 +108,68 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 110px;
+      min-height: 115px;
       padding: 1.5rem;
-      background-color: #3a3a3a;
-      border: 3px solid #555555;
+      background: linear-gradient(145deg, #424242, #2e2e2e);
+      border: 3px solid #606060;
       border-radius: 14px;
       text-decoration: none;
       font-size: clamp(1.3rem, 3vw, 1.8rem);
-      transition: transform 0.15s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+      transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
       cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
     }
 
     .btn:hover {
-      background-color: #4a4a4a;
-      border-color: #777777;
-      transform: translateY(-2px);
+      background: linear-gradient(145deg, #525252, #383838);
+      border-color: #888888;
+      transform: translateY(-3px);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
     }
 
-    /* Animación verde al pulsar */
-    .btn.pressed,
-    .btn:active {
-      background-color: #16a34a;
-      border-color: #4ade80;
-      box-shadow: 0 0 28px rgba(74, 222, 128, 0.85), inset 0 0 14px rgba(255, 255, 255, 0.35);
-      transform: scale(0.95);
+    /* Efecto de brillo/destello que cruza el botón al pulsar */
+    .btn::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -120%;
+      width: 70%;
+      height: 100%;
+      background: linear-gradient(120deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+      transform: skewX(-20deg);
+      pointer-events: none;
     }
 
+    .btn.pressed {
+      background: linear-gradient(145deg, #22c55e, #15803d);
+      border-color: #86efac;
+      box-shadow:
+        0 0 25px rgba(74, 222, 128, 0.9),
+        0 0 55px rgba(34, 197, 94, 0.55),
+        inset 0 0 18px rgba(255, 255, 255, 0.45);
+      animation: btn-pulse 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .btn.pressed::after {
+      animation: shine-sweep 0.42s ease-out forwards;
+    }
+
+    @keyframes btn-pulse {
+      0% { transform: scale(1); }
+      35% { transform: scale(0.92); }
+      75% { transform: scale(1.04); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes shine-sweep {
+      to { left: 160%; }
+    }
+
+    /* Onda de choque doble */
     .ripple {
       position: absolute;
       border-radius: 50%;
-      background: radial-gradient(circle, rgba(74, 222, 128, 0.9) 0%, rgba(22, 163, 74, 0.4) 60%, transparent 100%);
+      background: radial-gradient(circle, rgba(187, 247, 208, 0.95) 0%, rgba(74, 222, 128, 0.7) 40%, rgba(22, 163, 74, 0.2) 70%, transparent 100%);
       transform: scale(0);
       animation: ripple-anim 0.55s ease-out forwards;
       pointer-events: none;
@@ -113,13 +177,61 @@
 
     @keyframes ripple-anim {
       to {
-        transform: scale(4);
+        transform: scale(4.2);
+        opacity: 0;
+      }
+    }
+
+    /* Anillo expansivo neón */
+    .ring {
+      position: fixed;
+      width: 24px;
+      height: 24px;
+      border: 3px solid #86efac;
+      border-radius: 50%;
+      transform: translate(-50%, -50%) scale(0.5);
+      box-shadow: 0 0 12px #4ade80;
+      pointer-events: none;
+      z-index: 999;
+      animation: ring-expand 0.48s ease-out forwards;
+    }
+
+    @keyframes ring-expand {
+      to {
+        transform: translate(-50%, -50%) scale(5.5);
+        opacity: 0;
+        border-width: 1px;
+      }
+    }
+
+    /* Partículas/chispas verdes */
+    .spark {
+      position: fixed;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #86efac;
+      box-shadow: 0 0 10px #4ade80, 0 0 18px #22c55e;
+      pointer-events: none;
+      z-index: 1000;
+      animation: spark-fly 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes spark-fly {
+      0% {
+        transform: translate(-50%, -50%) scale(1);
+        opacity: 1;
+      }
+      100% {
+        transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0);
         opacity: 0;
       }
     }
   </style>
 </head>
 <body>
+
+  <div class="tile-bg" id="tileBg"></div>
 
   <header>
     <h1 class="outlined-text">jonathanGIZ</h1>
@@ -132,26 +244,69 @@
   </main>
 
   <script>
-    // Efecto de onda verde + pequeño retardo para que la animación sea visible antes de cambiar de página
+    // Verifica si tiles.png existe; si no, mantiene el fondo azul oscuro limpio
+    const tileBg = document.getElementById('tileBg');
+    const imgTest = new Image();
+    imgTest.onload = () => tileBg.classList.add('loaded');
+    imgTest.onerror = () => tileBg.classList.remove('loaded');
+    imgTest.src = 'tiles.png';
+
+    // Efectos especiales al pulsar
+    function spawnEffects(x, y) {
+      // Anillo expansivo
+      const ring = document.createElement('span');
+      ring.className = 'ring';
+      ring.style.left = `${x}px`;
+      ring.style.top = `${y}px`;
+      document.body.appendChild(ring);
+      setTimeout(() => ring.remove(), 500);
+
+      // Chispas verdes radiales
+      const count = 14;
+      for (let i = 0; i < count; i++) {
+        const spark = document.createElement('span');
+        spark.className = 'spark';
+        spark.style.left = `${x}px`;
+        spark.style.top = `${y}px`;
+
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+        const distance = 50 + Math.random() * 75;
+        spark.style.setProperty('--dx', `${Math.cos(angle) * distance}px`);
+        spark.style.setProperty('--dy', `${Math.sin(angle) * distance}px`);
+
+        const size = 5 + Math.random() * 6;
+        spark.style.width = `${size}px`;
+        spark.style.height = `${size}px`;
+
+        document.body.appendChild(spark);
+        setTimeout(() => spark.remove(), 520);
+      }
+    }
+
     document.querySelectorAll('.btn').forEach(btn => {
       btn.addEventListener('click', function (e) {
         e.preventDefault();
         const url = this.getAttribute('href');
-
         const rect = this.getBoundingClientRect();
+
+        // Onda interna del botón
         const ripple = document.createElement('span');
         const size = Math.max(rect.width, rect.height);
         ripple.style.width = ripple.style.height = `${size}px`;
         ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
         ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
         ripple.classList.add('ripple');
-
         this.appendChild(ripple);
+
+        // Efectos globales (anillo + chispas)
+        spawnEffects(e.clientX, e.clientY);
+
+        // Pulso y destello verde
         this.classList.add('pressed');
 
         setTimeout(() => {
           window.location.href = url;
-        }, 280);
+        }, 420);
       });
     });
   </script>
