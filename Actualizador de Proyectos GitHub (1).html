@@ -1,0 +1,2494 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GitHub Project Sync — Actualizador y Diagnóstico de Repositorios</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #030712;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1f2937;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #374151;
+        }
+        .dropzone-active {
+            border-color: #10b981 !important;
+            background-color: rgba(16, 185, 129, 0.06) !important;
+        }
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-200 font-sans antialiased min-h-screen flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200">
+
+    <!-- Barra Superior -->
+    <header class="border-b border-gray-800 bg-gray-950/90 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-gray-900 border border-gray-800 flex items-center justify-center text-emerald-400 shadow-inner shrink-0">
+                    <i data-lucide="git-branch" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-base sm:text-lg font-semibold tracking-tight text-white flex items-center gap-2 truncate">
+                        GitHub Project Sync
+                        <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-gray-900 border border-gray-800 text-emerald-400 hidden sm:inline">v2 · Auto-Fallback + Diagnóstico</span>
+                    </h1>
+                    <p class="text-xs text-gray-400 hidden md:block">Sincroniza carpetas completas, excluye sensibles (.env) y verifica permisos reales de escritura</p>
+                </div>
+            </div>
+
+            <!-- Enlaces directos para crear Tokens en GitHub -->
+            <div class="flex items-center gap-2 shrink-0">
+                <a href="https://github.com/settings/tokens/new?scopes=repo&description=GitHub+Project+Updater"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   title="Crear Token Clásico con permiso completo repo"
+                   class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 border border-gray-800 hover:border-gray-700 text-xs font-medium text-gray-200 transition-all shadow-sm">
+                    <i data-lucide="key-round" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span>Token Clásico (repo)</span>
+                    <i data-lucide="external-link" class="w-3 h-3 text-gray-500"></i>
+                </a>
+                <a href="https://github.com/settings/personal-access-tokens/new"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   title="Crear Fine-Grained Token (permiso Contents: Read & Write)"
+                   class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 border border-gray-800 hover:border-gray-700 text-xs font-medium text-gray-300 transition-all shadow-sm">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span>Fine-Grained PAT</span>
+                    <i data-lucide="external-link" class="w-3 h-3 text-gray-500"></i>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- Notificaciones flotantes (Sin alert) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Contenido Principal -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+
+        <!-- PASO 1 y PASO 2 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- PASO 1: Conexión y Verificación de Token -->
+            <section class="lg:col-span-5 bg-gray-900/50 border border-gray-800 rounded-2xl p-5 flex flex-col justify-between space-y-4">
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-6 h-6 rounded-lg bg-gray-800 text-gray-300 text-xs font-mono font-semibold flex items-center justify-center">1</span>
+                            <h2 class="text-sm font-semibold text-white uppercase tracking-wider">Conexión con GitHub</h2>
+                        </div>
+                        <span id="auth-status-badge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700">
+                            Sin verificar
+                        </span>
+                    </div>
+
+                    <p class="text-xs text-gray-400 leading-relaxed">
+                        Usa un token clásico (<code class="text-gray-200">ghp_...</code> con scope <code class="text-emerald-400">repo</code>) o fine-grained (<code class="text-gray-200">github_pat_...</code> con <code class="text-emerald-400">Contents: Read and write</code>).
+                    </p>
+
+                    <div class="space-y-2">
+                        <label for="github-token" class="block text-xs font-medium text-gray-400">Personal Access Token</label>
+                        <div class="relative flex items-center">
+                            <input type="password"
+                                   id="github-token"
+                                   placeholder="ghp_... o github_pat_..."
+                                   autocomplete="off"
+                                   spellcheck="false"
+                                   class="w-full bg-gray-950 border border-gray-800 focus:border-emerald-500/70 focus:ring-2 focus:ring-emerald-500/20 rounded-xl pl-3.5 pr-20 py-2.5 text-sm font-mono text-gray-100 placeholder-gray-600 outline-none transition-all">
+                            <div class="absolute right-2 flex items-center gap-1">
+                                <button type="button"
+                                        id="paste-token-btn"
+                                        title="Pegar token desde portapapeles"
+                                        class="p-1.5 text-gray-500 hover:text-gray-200 rounded-lg transition-colors">
+                                    <i data-lucide="clipboard-paste" class="w-4 h-4"></i>
+                                </button>
+                                <button type="button"
+                                        id="toggle-token-visibility"
+                                        title="Mostrar u ocultar token"
+                                        class="p-1.5 text-gray-500 hover:text-gray-200 rounded-lg transition-colors">
+                                    <i data-lucide="eye" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tarjeta de usuario verificado o error detallado -->
+                    <div id="auth-feedback-box" class="hidden rounded-xl p-3 text-xs border"></div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                            <input type="checkbox" id="remember-token" checked class="w-4 h-4 rounded bg-gray-950 border-gray-700 text-emerald-500 focus:ring-emerald-500/30 focus:ring-offset-0">
+                            <span class="text-xs text-gray-400">Recordar en navegador</span>
+                        </label>
+
+                        <div class="flex items-center gap-1.5">
+                            <button type="button"
+                                    id="clear-saved-data-btn"
+                                    title="Borrar credenciales y sesión guardada"
+                                    class="text-xs text-gray-500 hover:text-red-400 px-2.5 py-1.5 rounded-lg hover:bg-red-950/30 border border-transparent hover:border-red-900/40 transition-all">
+                                Cerrar sesión
+                            </button>
+                            <button type="button"
+                                    id="verify-token-btn"
+                                    class="text-xs font-semibold text-emerald-300 hover:text-white inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/40 transition-all">
+                                <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+                                <span id="verify-btn-label">Verificar</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-gray-800 flex items-center justify-between text-[11px] text-gray-500">
+                    <span>Limpieza automática de espacios/Bearer</span>
+                    <span id="token-type-indicator" class="font-mono text-gray-500">Sin token</span>
+                </div>
+            </section>
+
+            <!-- PASO 2: Repositorio Destino, Permisos Reales y Rama -->
+            <section class="lg:col-span-7 bg-gray-900/50 border border-gray-800 rounded-2xl p-5 flex flex-col justify-between space-y-4">
+                <div class="space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-6 h-6 rounded-lg bg-gray-800 text-gray-300 text-xs font-mono font-semibold flex items-center justify-center">2</span>
+                            <h2 class="text-sm font-semibold text-white uppercase tracking-wider">Repositorio Destino</h2>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button"
+                                    id="load-repos-btn"
+                                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-xs font-medium text-gray-200 transition-all">
+                                <i data-lucide="folder-git-2" class="w-3.5 h-3.5 text-emerald-400"></i>
+                                <span>Cargar mis repos</span>
+                            </button>
+
+                            <a id="repo-direct-link"
+                               href="https://github.com"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-950 hover:bg-gray-800 border border-gray-800 text-xs font-medium text-gray-300 transition-all">
+                                <i data-lucide="github" class="w-3.5 h-3.5"></i>
+                                <span id="repo-link-label" class="max-w-[140px] truncate">Abrir en GitHub</span>
+                                <i data-lucide="external-link" class="w-3 h-3 text-gray-500"></i>
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Buscador y desplegable de repositorios del usuario -->
+                    <div id="user-repos-wrapper" class="hidden bg-gray-950 border border-gray-800 rounded-xl p-3 space-y-2">
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <div class="relative sm:w-48">
+                                <i data-lucide="search" class="w-3.5 h-3.5 text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+                                <input type="text"
+                                       id="repo-quick-filter"
+                                       placeholder="Buscar repo..."
+                                       class="w-full bg-gray-900 border border-gray-800 focus:border-gray-700 rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-gray-200 placeholder-gray-600 outline-none">
+                            </div>
+                            <select id="user-repos-select"
+                                    class="flex-1 bg-gray-900 border border-gray-800 focus:border-emerald-500/70 rounded-lg px-3 py-1.5 text-xs font-mono text-gray-100 outline-none">
+                                <option value="">-- Selecciona un repositorio --</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                        <div class="sm:col-span-7 space-y-1.5">
+                            <label for="repo-input" class="block text-xs font-medium text-gray-400">URL o usuario/repositorio</label>
+                            <input type="text"
+                                   id="repo-input"
+                                   placeholder="usuario/mi-proyecto o URL de GitHub"
+                                   class="w-full bg-gray-950 border border-gray-800 focus:border-emerald-500/70 focus:ring-2 focus:ring-emerald-500/20 rounded-xl px-3.5 py-2.5 text-sm font-mono text-gray-100 placeholder-gray-600 outline-none transition-all">
+                        </div>
+
+                        <div class="sm:col-span-5 space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <label for="branch-input" class="block text-xs font-medium text-gray-400">Rama (existente o nueva)</label>
+                                <span id="branches-count-badge" class="text-[10px] font-mono text-gray-500"></span>
+                            </div>
+                            <input type="text"
+                                   id="branch-input"
+                                   list="repo-branches-list"
+                                   value="main"
+                                   placeholder="main"
+                                   class="w-full bg-gray-950 border border-gray-800 focus:border-emerald-500/70 focus:ring-2 focus:ring-emerald-500/20 rounded-xl px-3.5 py-2.5 text-sm font-mono text-gray-100 placeholder-gray-600 outline-none transition-all">
+                            <datalist id="repo-branches-list"></datalist>
+                        </div>
+                    </div>
+
+                    <!-- Alerta de diagnóstico de permisos del repositorio -->
+                    <div id="repo-permission-alert" class="hidden rounded-xl p-3 text-xs border"></div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                        <div class="sm:col-span-6 space-y-1">
+                            <label for="target-prefix" class="block text-xs font-medium text-gray-400">Subcarpeta destino en repo (opcional)</label>
+                            <input type="text"
+                                   id="target-prefix"
+                                   placeholder="Ej: src/app (vacío = raíz)"
+                                   class="w-full bg-gray-950 border border-gray-800 focus:border-gray-700 rounded-xl px-3 py-2 text-xs font-mono text-gray-200 placeholder-gray-600 outline-none">
+                        </div>
+
+                        <div class="sm:col-span-6 pt-0 sm:pt-5">
+                            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                                <input type="checkbox" id="strip-root-folder" checked class="w-4 h-4 rounded bg-gray-950 border-gray-700 text-emerald-500 focus:ring-emerald-500/30 focus:ring-offset-0">
+                                <span class="text-xs text-gray-300">Omitir carpeta raíz importada</span>
+                            </label>
+                            <p class="text-[11px] text-gray-500 pl-6">Sube el contenido directo al destino elegido</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div id="repo-parsed-info" class="text-gray-500 font-mono">
+                        Esperando repositorio válido...
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button"
+                                id="test-write-perms-btn"
+                                disabled
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 disabled:opacity-40 disabled:pointer-events-none text-amber-200 font-medium transition-all">
+                            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                            <span>Probar permisos de escritura</span>
+                        </button>
+                        <button type="button"
+                                id="refresh-comparison-btn"
+                                disabled
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 disabled:opacity-40 disabled:pointer-events-none text-gray-200 font-medium transition-all">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                            <span>Analizar repo</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- PASO 3: Importar Carpeta y Reglas de Exclusión -->
+        <section class="bg-gray-900/50 border border-gray-800 rounded-2xl p-5 sm:p-6 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-6 h-6 rounded-lg bg-gray-800 text-gray-300 text-xs font-mono font-semibold flex items-center justify-center">3</span>
+                    <div>
+                        <h2 class="text-sm font-semibold text-white uppercase tracking-wider">Importar Proyecto y Filtro de Sensibles</h2>
+                        <p class="text-xs text-gray-400">Escanea recursivamente carpetas y subcarpetas excluyendo archivos privados antes de publicar</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel de Reglas de Exclusión -->
+            <div class="bg-gray-950 border border-gray-800 rounded-xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-medium text-gray-300 flex items-center gap-1.5">
+                        <i data-lucide="shield-ban" class="w-4 h-4 text-amber-400"></i>
+                        Exclusiones automáticas (se marcan como <span class="text-red-400 font-mono">DESCARTADO</span> y no se suben):
+                    </span>
+                    <span class="text-[11px] text-gray-500">Puedes reactivar o descartar manualmente cada archivo abajo</span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2.5 text-xs">
+                    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-900 border border-gray-800 cursor-pointer text-amber-200 hover:border-amber-500/40 transition-colors">
+                        <input type="checkbox" class="ignore-filter rounded bg-gray-950 border-gray-700 text-emerald-500" value=".env*" checked>
+                        <span class="font-mono">.env / .env.*</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-900 border border-gray-800 cursor-pointer text-amber-200 hover:border-amber-500/40 transition-colors">
+                        <input type="checkbox" class="ignore-filter rounded bg-gray-950 border-gray-700 text-emerald-500" value="*.pem,*.key" checked>
+                        <span class="font-mono">*.pem / *.key</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-900 border border-gray-800 cursor-pointer text-gray-300 hover:border-gray-700 transition-colors">
+                        <input type="checkbox" class="ignore-filter rounded bg-gray-950 border-gray-700 text-emerald-500" value=".git" checked>
+                        <span class="font-mono">.git/</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-900 border border-gray-800 cursor-pointer text-gray-300 hover:border-gray-700 transition-colors">
+                        <input type="checkbox" class="ignore-filter rounded bg-gray-950 border-gray-700 text-emerald-500" value="node_modules" checked>
+                        <span class="font-mono">node_modules/</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-900 border border-gray-800 cursor-pointer text-gray-300 hover:border-gray-700 transition-colors">
+                        <input type="checkbox" class="ignore-filter rounded bg-gray-950 border-gray-700 text-emerald-500" value=".DS_Store" checked>
+                        <span class="font-mono">.DS_Store</span>
+                    </label>
+                </div>
+
+                <!-- Patrones personalizados -->
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                    <div class="relative flex-1">
+                        <i data-lucide="filter-x" class="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input type="text"
+                               id="custom-ignore-input"
+                               placeholder="Patrones extra separados por coma (ej: config.local.json, *.log, dist, __pycache__)"
+                               class="w-full bg-gray-900 border border-gray-800 focus:border-gray-700 rounded-xl pl-8 pr-3 py-1.5 text-xs font-mono text-gray-200 placeholder-gray-600 outline-none">
+                    </div>
+                    <button type="button"
+                            id="apply-ignore-rules-btn"
+                            class="px-3 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs font-medium text-gray-200 transition-colors shrink-0">
+                        Aplicar reglas
+                    </button>
+                </div>
+            </div>
+
+            <!-- Zona Drag & Drop / Selección -->
+            <div id="drop-zone"
+                 class="border-2 border-dashed border-gray-800 hover:border-gray-700 bg-gray-950/70 rounded-2xl p-6 sm:p-8 text-center transition-all cursor-pointer group">
+                <input type="file" id="folder-input" webkitdirectory directory multiple class="hidden">
+                <input type="file" id="files-input" multiple class="hidden">
+
+                <div class="max-w-md mx-auto flex flex-col items-center space-y-3">
+                    <div class="w-12 h-12 rounded-2xl bg-gray-900 border border-gray-800 group-hover:border-emerald-500/40 group-hover:text-emerald-400 text-gray-400 flex items-center justify-center transition-all shadow-inner">
+                        <i data-lucide="folder-up" class="w-6 h-6"></i>
+                    </div>
+                    <div class="space-y-1">
+                        <p class="text-sm font-medium text-gray-200">
+                            Arrastra tu carpeta de proyecto aquí o selecciona una opción
+                        </p>
+                        <p class="text-xs text-gray-500">
+                            Conserva toda la jerarquía de carpetas, subcarpetas y archivos internos
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+                        <button type="button"
+                                id="select-folder-btn"
+                                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium shadow-lg shadow-emerald-950/50 transition-all">
+                            <i data-lucide="folder-open" class="w-4 h-4"></i>
+                            <span>Importar Carpeta Completa</span>
+                        </button>
+
+                        <button type="button"
+                                id="select-files-btn"
+                                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gray-900 hover:bg-gray-800 border border-gray-700 text-gray-200 text-xs sm:text-sm font-medium transition-all">
+                            <i data-lucide="file-plus" class="w-4 h-4 text-gray-400"></i>
+                            <span>Archivos Sueltos</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PASO 4 y PASO 5: Inspector Archivo por Archivo, Modo de Subida y Consola de Diagnóstico -->
+        <section id="inspection-section" class="hidden bg-gray-900/50 border border-gray-800 rounded-2xl p-5 sm:p-6 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-800 pb-4">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-6 h-6 rounded-lg bg-gray-800 text-gray-300 text-xs font-mono font-semibold flex items-center justify-center">4</span>
+                    <div>
+                        <h2 class="text-sm font-semibold text-white uppercase tracking-wider">Inspector Archivo por Archivo y Destino Exacto</h2>
+                        <p id="comparison-subtitle" class="text-xs text-gray-400">Visualiza archivos locales a crear/actualizar y archivos existentes en GitHub</p>
+                    </div>
+                </div>
+
+                <!-- Contadores Resumen -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        <span class="text-xs text-emerald-300">Se crearán:</span>
+                        <span id="stat-new" class="text-xs font-mono font-semibold text-emerald-300">0</span>
+                    </div>
+                    <div class="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                        <span class="text-xs text-amber-300">Se actualizarán:</span>
+                        <span id="stat-update" class="text-xs font-mono font-semibold text-amber-300">0</span>
+                    </div>
+                    <div class="px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                        <span class="text-xs text-sky-300">Existentes en repo:</span>
+                        <span id="stat-remote-only" class="text-xs font-mono font-semibold text-sky-300">0</span>
+                    </div>
+                    <div class="px-3 py-1.5 rounded-xl bg-red-500/10 border border-red-500/25 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-red-400"></span>
+                        <span class="text-xs text-red-300">Descartados:</span>
+                        <span id="stat-excluded" class="text-xs font-mono font-semibold text-red-300">0</span>
+                    </div>
+                    <div class="px-3 py-1.5 rounded-xl bg-gray-950 border border-gray-800 flex items-center gap-1.5">
+                        <span class="text-xs text-gray-500">Total subida:</span>
+                        <span id="stat-size" class="text-xs font-mono text-gray-300">0 KB</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Alerta destacada de archivos sensibles marcados para subir -->
+            <div id="sensitive-alert-banner" class="hidden rounded-xl bg-amber-950/50 border border-amber-500/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start gap-3">
+                    <div class="p-2 rounded-lg bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
+                        <i data-lucide="shield-alert" class="w-5 h-5"></i>
+                    </div>
+                    <div class="space-y-1">
+                        <p class="text-xs sm:text-sm font-semibold text-amber-200">
+                            ¡Aviso de seguridad! Hay <span id="sensitive-active-count" class="underline font-mono">0</span> archivo(s) sensible(s) marcados para subir
+                        </p>
+                        <p id="sensitive-files-list-preview" class="text-xs font-mono text-amber-300/80 break-all"></p>
+                    </div>
+                </div>
+                <button type="button"
+                        id="discard-all-sensitive-btn"
+                        class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-gray-950 font-semibold text-xs shrink-0 transition-all shadow-md">
+                    <i data-lucide="eye-off" class="w-3.5 h-3.5"></i>
+                    <span>Descartar todos los sensibles</span>
+                </button>
+            </div>
+
+            <!-- Barra de filtros, vista Árbol/Lista y acciones rápidas -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-1.5 bg-gray-950 p-1 rounded-xl border border-gray-800">
+                    <button type="button" data-filter="all" class="filter-tab px-2.5 py-1.5 rounded-lg text-xs font-medium bg-gray-800 text-white transition-all">
+                        Todos
+                    </button>
+                    <button type="button" data-filter="new" class="filter-tab px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-200 transition-all">
+                        Nuevos
+                    </button>
+                    <button type="button" data-filter="update" class="filter-tab px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-200 transition-all">
+                        Actualizar
+                    </button>
+                    <button type="button" data-filter="remote_only" class="filter-tab px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-200 transition-all">
+                        Existentes en repo
+                    </button>
+                    <button type="button" data-filter="excluded" class="filter-tab px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-200 transition-all">
+                        Descartados
+                    </button>
+                    <button type="button" data-filter="sensitive" class="filter-tab px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-400/90 hover:text-amber-300 transition-all">
+                        Sensibles
+                    </button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                    <!-- Alternador Árbol vs Lista plana -->
+                    <div class="inline-flex items-center bg-gray-950 p-1 rounded-xl border border-gray-800">
+                        <button type="button" id="view-mode-tree-btn" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-gray-800 text-white inline-flex items-center gap-1 transition-all">
+                            <i data-lucide="folder-tree" class="w-3.5 h-3.5"></i>
+                            <span>Árbol</span>
+                        </button>
+                        <button type="button" id="view-mode-flat-btn" class="px-2.5 py-1 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-200 inline-flex items-center gap-1 transition-all">
+                            <i data-lucide="list" class="w-3.5 h-3.5"></i>
+                            <span>Lista plana</span>
+                        </button>
+                    </div>
+
+                    <button type="button" id="select-all-btn" class="px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-800 text-xs text-gray-300 transition-colors">
+                        Marcar todo
+                    </button>
+                    <button type="button" id="deselect-all-btn" class="px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-800 text-xs text-gray-300 transition-colors">
+                        Desmarcar todo
+                    </button>
+                    <div class="relative flex-1 sm:w-48">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input type="text"
+                               id="file-search-input"
+                               placeholder="Filtrar archivo..."
+                               class="w-full bg-gray-950 border border-gray-800 focus:border-gray-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-gray-200 placeholder-gray-600 outline-none">
+                    </div>
+                    <button type="button" id="clear-project-btn" title="Limpiar archivos importados" class="p-2 rounded-xl bg-gray-950 hover:bg-red-950/40 border border-gray-800 hover:border-red-900/50 text-gray-400 hover:text-red-400 transition-all">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Carpetas destino incluidas -->
+            <div class="bg-gray-950 border border-gray-800 rounded-xl p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-medium text-gray-300 flex items-center gap-1.5">
+                        <i data-lucide="folder-tree" class="w-3.5 h-3.5 text-emerald-400"></i>
+                        Carpetas destino donde se crearán o actualizarán archivos:
+                    </span>
+                    <span id="folder-count-label" class="text-gray-500 font-mono">0 carpetas</span>
+                </div>
+                <div id="folders-pills" class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-1"></div>
+            </div>
+
+            <!-- Tabla / Árbol Detallado Archivo por Archivo -->
+            <div class="border border-gray-800 rounded-xl bg-gray-950 overflow-hidden">
+                <div class="flex items-center justify-between px-4 py-2.5 bg-gray-900 border-b border-gray-800 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                    <span>Archivo y ruta exacta en el repositorio</span>
+                    <span>Estado / Comparativa de tamaño</span>
+                </div>
+                <div id="files-tree-container" class="divide-y divide-gray-800/50 max-h-[30rem] overflow-y-auto font-mono text-xs select-none">
+                    <!-- Contenido generado dinámicamente -->
+                </div>
+            </div>
+
+            <!-- PASO 5: Modo de Subida, Commit y Consola de Diagnóstico -->
+            <div class="pt-4 border-t border-gray-800 space-y-4">
+                <div class="flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-lg bg-gray-800 text-gray-300 text-xs font-mono font-semibold flex items-center justify-center">5</span>
+                    <h3 class="text-sm font-semibold text-white uppercase tracking-wider">Ejecución y Motor de Sincronización</h3>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                    <div class="md:col-span-5 space-y-1.5">
+                        <label for="upload-mode-select" class="block text-xs font-medium text-gray-300">
+                            Motor de subida a GitHub
+                        </label>
+                        <select id="upload-mode-select"
+                                class="w-full bg-gray-950 border border-gray-800 focus:border-emerald-500/70 rounded-xl px-3.5 py-2.5 text-xs font-mono text-gray-100 outline-none">
+                            <option value="auto_atomic">Modo 1: Git Data API (1 Commit Atómico + Auto-Fallback)</option>
+                            <option value="contents_api">Modo 2: Contents API (Archivo por archivo · Máxima compatibilidad)</option>
+                        </select>
+                    </div>
+
+                    <div class="md:col-span-4 space-y-1.5">
+                        <label for="commit-message" class="block text-xs font-medium text-gray-300">
+                            Mensaje del Commit
+                        </label>
+                        <input type="text"
+                               id="commit-message"
+                               value="Actualización de proyecto desde GitHub Project Sync"
+                               placeholder="Describe los cambios realizados..."
+                               class="w-full bg-gray-950 border border-gray-800 focus:border-emerald-500/70 focus:ring-2 focus:ring-emerald-500/20 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-gray-100 placeholder-gray-600 outline-none transition-all">
+                    </div>
+
+                    <div class="md:col-span-3">
+                        <button type="button"
+                                id="push-to-github-btn"
+                                class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed text-white font-semibold text-xs sm:text-sm shadow-lg shadow-emerald-950/50 transition-all">
+                            <i data-lucide="cloud-upload" class="w-4 h-4"></i>
+                            <span id="push-btn-label">Subir a GitHub</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Barra de progreso y consola de ejecución/diagnóstico -->
+                <div id="progress-panel" class="hidden space-y-3 bg-gray-950 border border-gray-800 rounded-xl p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span id="progress-status-text" class="font-medium text-gray-200 flex items-center gap-2">
+                            <i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-400"></i>
+                            Preparando sincronización...
+                        </span>
+                        <div class="flex items-center gap-3">
+                            <span id="progress-percentage" class="font-mono text-emerald-400 font-semibold">0%</span>
+                            <button type="button"
+                                    id="copy-log-btn"
+                                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-800 text-[11px] font-medium text-gray-300 transition-colors">
+                                <i data-lucide="copy" class="w-3 h-3"></i>
+                                <span>Copiar informe</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="w-full h-2 bg-gray-900 rounded-full overflow-hidden border border-gray-800">
+                        <div id="progress-bar" class="h-full bg-emerald-500 transition-all duration-300 rounded-full" style="width: 0%"></div>
+                    </div>
+
+                    <!-- Caja de diagnóstico técnico en caso de error HTTP -->
+                    <div id="diagnostic-error-box" class="hidden rounded-xl bg-red-950/40 border border-red-500/40 p-3.5 text-xs text-red-200 space-y-2"></div>
+
+                    <!-- Enlace al commit o rama creada -->
+                    <div id="commit-result-link-box" class="hidden pt-1"></div>
+
+                    <!-- Consola de registros en tiempo real -->
+                    <div id="console-log" class="bg-black/90 border border-gray-800 rounded-lg p-3 max-h-56 overflow-y-auto font-mono text-[11px] space-y-1 text-gray-400">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Pie de página -->
+    <footer class="border-t border-gray-900 py-5 px-4 sm:px-6 text-center text-xs text-gray-600">
+        <p>Conexión directa con la API oficial de GitHub desde tu navegador. Ningún archivo ni token pasa por servidores externos.</p>
+    </footer>
+
+    <script>
+        // Inicializar iconos Lucide
+        lucide.createIcons();
+
+        // Estado global de la aplicación
+        const state = {
+            token: '',
+            userLogin: '',
+            oauthScopes: '',
+            owner: '',
+            repo: '',
+            branch: 'main',
+            defaultBranch: 'main',
+            repoData: null,            // Respuesta completa de /repos/{owner}/{repo}
+            isRepoEmpty: false,
+            allUserRepos: [],
+            remoteFilesMap: new Map(), // path -> { sha, size }
+            localFiles: [],            // { id, file, rawPath, finalPath, size, status, remoteSha, remoteSize, included, isSensitive, excludeReason }
+            collapsedFolders: new Set(),
+            currentFilter: 'all',
+            viewMode: 'tree',          // 'tree' | 'flat'
+            searchQuery: '',
+            isUploading: false,
+            rawLogs: []
+        };
+
+        // Referencias DOM
+        const els = {
+            tokenInput: document.getElementById('github-token'),
+            pasteTokenBtn: document.getElementById('paste-token-btn'),
+            toggleTokenBtn: document.getElementById('toggle-token-visibility'),
+            rememberTokenCheck: document.getElementById('remember-token'),
+            clearSavedDataBtn: document.getElementById('clear-saved-data-btn'),
+            verifyTokenBtn: document.getElementById('verify-token-btn'),
+            verifyBtnLabel: document.getElementById('verify-btn-label'),
+            authStatusBadge: document.getElementById('auth-status-badge'),
+            authFeedbackBox: document.getElementById('auth-feedback-box'),
+            tokenTypeIndicator: document.getElementById('token-type-indicator'),
+
+            loadReposBtn: document.getElementById('load-repos-btn'),
+            userReposWrapper: document.getElementById('user-repos-wrapper'),
+            repoQuickFilter: document.getElementById('repo-quick-filter'),
+            userReposSelect: document.getElementById('user-repos-select'),
+            repoInput: document.getElementById('repo-input'),
+            branchInput: document.getElementById('branch-input'),
+            repoBranchesList: document.getElementById('repo-branches-list'),
+            branchesCountBadge: document.getElementById('branches-count-badge'),
+            repoPermissionAlert: document.getElementById('repo-permission-alert'),
+            targetPrefixInput: document.getElementById('target-prefix'),
+            stripRootCheck: document.getElementById('strip-root-folder'),
+            repoDirectLink: document.getElementById('repo-direct-link'),
+            repoLinkLabel: document.getElementById('repo-link-label'),
+            repoParsedInfo: document.getElementById('repo-parsed-info'),
+            testWritePermsBtn: document.getElementById('test-write-perms-btn'),
+            refreshComparisonBtn: document.getElementById('refresh-comparison-btn'),
+
+            dropZone: document.getElementById('drop-zone'),
+            folderInput: document.getElementById('folder-input'),
+            filesInput: document.getElementById('files-input'),
+            selectFolderBtn: document.getElementById('select-folder-btn'),
+            selectFilesBtn: document.getElementById('select-files-btn'),
+            ignoreFilters: document.querySelectorAll('.ignore-filter'),
+            customIgnoreInput: document.getElementById('custom-ignore-input'),
+            applyIgnoreRulesBtn: document.getElementById('apply-ignore-rules-btn'),
+
+            inspectionSection: document.getElementById('inspection-section'),
+            comparisonSubtitle: document.getElementById('comparison-subtitle'),
+            statNew: document.getElementById('stat-new'),
+            statUpdate: document.getElementById('stat-update'),
+            statRemoteOnly: document.getElementById('stat-remote-only'),
+            statExcluded: document.getElementById('stat-excluded'),
+            statSize: document.getElementById('stat-size'),
+
+            sensitiveAlertBanner: document.getElementById('sensitive-alert-banner'),
+            sensitiveActiveCount: document.getElementById('sensitive-active-count'),
+            sensitiveFilesListPreview: document.getElementById('sensitive-files-list-preview'),
+            discardAllSensitiveBtn: document.getElementById('discard-all-sensitive-btn'),
+
+            filterTabs: document.querySelectorAll('.filter-tab'),
+            viewModeTreeBtn: document.getElementById('view-mode-tree-btn'),
+            viewModeFlatBtn: document.getElementById('view-mode-flat-btn'),
+            selectAllBtn: document.getElementById('select-all-btn'),
+            deselectAllBtn: document.getElementById('deselect-all-btn'),
+            fileSearchInput: document.getElementById('file-search-input'),
+            clearProjectBtn: document.getElementById('clear-project-btn'),
+            foldersPills: document.getElementById('folders-pills'),
+            folderCountLabel: document.getElementById('folder-count-label'),
+            filesTreeContainer: document.getElementById('files-tree-container'),
+
+            uploadModeSelect: document.getElementById('upload-mode-select'),
+            commitMessageInput: document.getElementById('commit-message'),
+            pushToGithubBtn: document.getElementById('push-to-github-btn'),
+            pushBtnLabel: document.getElementById('push-btn-label'),
+            progressPanel: document.getElementById('progress-panel'),
+            progressStatusText: document.getElementById('progress-status-text'),
+            progressPercentage: document.getElementById('progress-percentage'),
+            progressBar: document.getElementById('progress-bar'),
+            copyLogBtn: document.getElementById('copy-log-btn'),
+            diagnosticErrorBox: document.getElementById('diagnostic-error-box'),
+            commitResultLinkBox: document.getElementById('commit-result-link-box'),
+            consoleLog: document.getElementById('console-log'),
+            toastContainer: document.getElementById('toast-container')
+        };
+
+        // Limpiar token pegado
+        function sanitizeToken(rawValue) {
+            if (!rawValue) return '';
+            let cleaned = rawValue.replace(/[\r\n\t]+/g, '').trim();
+            cleaned = cleaned.replace(/^(Bearer|token)\s+/i, '').replace(/\s+/g, '');
+            return cleaned;
+        }
+
+        function getAuthHeader(token) {
+            if (token.startsWith('github_pat_')) {
+                return `Bearer ${token}`;
+            }
+            return `token ${token}`;
+        }
+
+        function getApiHeaders(token, withJsonContent = false) {
+            const headers = {
+                'Accept': 'application/vnd.github+json',
+                'X-GitHub-Api-Version': '2022-11-28'
+            };
+            if (token) {
+                headers['Authorization'] = getAuthHeader(token);
+            }
+            if (withJsonContent) {
+                headers['Content-Type'] = 'application/json';
+            }
+            return headers;
+        }
+
+        function updateTokenTypeIndicator(token) {
+            if (!token) {
+                els.tokenTypeIndicator.textContent = 'Sin token';
+                els.tokenTypeIndicator.className = 'font-mono text-gray-500';
+                return;
+            }
+            if (token.startsWith('github_pat_')) {
+                els.tokenTypeIndicator.textContent = 'Fine-Grained PAT';
+                els.tokenTypeIndicator.className = 'font-mono text-emerald-400';
+            } else if (token.startsWith('ghp_') || token.startsWith('gho_')) {
+                els.tokenTypeIndicator.textContent = 'Classic PAT';
+                els.tokenTypeIndicator.className = 'font-mono text-amber-400';
+            } else {
+                els.tokenTypeIndicator.textContent = 'Token personalizado';
+                els.tokenTypeIndicator.className = 'font-mono text-gray-400';
+            }
+        }
+
+        // Notificaciones Toast (nunca alert)
+        function showToast(message, type = 'info') {
+            const colors = {
+                info: 'bg-gray-900 border-gray-700 text-gray-200',
+                success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200',
+                warning: 'bg-amber-950/90 border-amber-500/40 text-amber-200',
+                error: 'bg-red-950/90 border-red-500/40 text-red-200'
+            };
+            const icons = {
+                info: 'info',
+                success: 'check-circle-2',
+                warning: 'alert-triangle',
+                error: 'x-circle'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto flex items-start gap-2.5 p-3.5 rounded-xl border shadow-xl backdrop-blur-md text-xs transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.innerHTML = `
+                <i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0 mt-0.5"></i>
+                <span class="leading-relaxed flex-1">${message}</span>
+            `;
+
+            els.toastContainer.appendChild(toast);
+            lucide.createIcons({ root: toast });
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 4500);
+        }
+
+        // Cargar configuración guardada
+        function loadSavedSettings() {
+            const savedToken = sanitizeToken(localStorage.getItem('gh_sync_token') || '');
+            const savedRepo = localStorage.getItem('gh_sync_repo') || '';
+            const savedBranch = localStorage.getItem('gh_sync_branch') || 'main';
+            const savedCustomIgnore = localStorage.getItem('gh_sync_custom_ignore') || '';
+
+            if (savedToken) {
+                els.tokenInput.value = savedToken;
+                state.token = savedToken;
+                updateTokenTypeIndicator(savedToken);
+            }
+            if (savedRepo) {
+                els.repoInput.value = savedRepo;
+            }
+            if (savedBranch) {
+                els.branchInput.value = savedBranch;
+                state.branch = savedBranch;
+            }
+            if (savedCustomIgnore) {
+                els.customIgnoreInput.value = savedCustomIgnore;
+            }
+
+            parseRepoInput();
+            if (state.token) {
+                verifyToken(true);
+            } else if (state.owner && state.repo) {
+                fetchRepoBranches();
+                compareWithRemoteRepo(true);
+            }
+        }
+
+        function syncTokenStorage() {
+            const cleaned = sanitizeToken(els.tokenInput.value);
+            if (els.tokenInput.value !== cleaned) {
+                els.tokenInput.value = cleaned;
+            }
+            state.token = cleaned;
+            updateTokenTypeIndicator(cleaned);
+
+            if (els.rememberTokenCheck.checked && state.token) {
+                localStorage.setItem('gh_sync_token', state.token);
+            } else {
+                localStorage.removeItem('gh_sync_token');
+            }
+        }
+
+        els.pasteTokenBtn.addEventListener('click', async () => {
+            try {
+                if (navigator.clipboard && navigator.clipboard.readText) {
+                    const text = await navigator.clipboard.readText();
+                    els.tokenInput.value = sanitizeToken(text);
+                    syncTokenStorage();
+                    updateActionButtons();
+                    if (state.token) verifyToken(false);
+                } else {
+                    els.tokenInput.focus();
+                    showToast('Pega tu token en el campo usando Ctrl+V o Cmd+V.', 'info');
+                }
+            } catch {
+                els.tokenInput.focus();
+                showToast('Pega tu token en el campo usando Ctrl+V o Cmd+V.', 'info');
+            }
+        });
+
+        els.clearSavedDataBtn.addEventListener('click', () => {
+            localStorage.removeItem('gh_sync_token');
+            localStorage.removeItem('gh_sync_repo');
+            localStorage.removeItem('gh_sync_branch');
+            localStorage.removeItem('gh_sync_custom_ignore');
+            els.tokenInput.value = '';
+            els.repoInput.value = '';
+            els.branchInput.value = 'main';
+            els.customIgnoreInput.value = '';
+            state.token = '';
+            state.userLogin = '';
+            state.oauthScopes = '';
+            state.owner = '';
+            state.repo = '';
+            state.repoData = null;
+            state.allUserRepos = [];
+            state.remoteFilesMap.clear();
+            updateTokenTypeIndicator('');
+            els.authStatusBadge.textContent = 'Sin verificar';
+            els.authStatusBadge.className = 'text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700';
+            els.authFeedbackBox.classList.add('hidden');
+            els.repoPermissionAlert.classList.add('hidden');
+            els.userReposWrapper.classList.add('hidden');
+            parseRepoInput();
+            if (state.localFiles.length > 0) {
+                renderPreview();
+            } else {
+                els.inspectionSection.classList.add('hidden');
+            }
+            showToast('Sesión cerrada y credenciales eliminadas.', 'info');
+        });
+
+        els.toggleTokenBtn.addEventListener('click', () => {
+            const isPassword = els.tokenInput.type === 'password';
+            els.tokenInput.type = isPassword ? 'text' : 'password';
+            els.toggleTokenBtn.innerHTML = `<i data-lucide="${isPassword ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+            lucide.createIcons({ root: els.toggleTokenBtn });
+        });
+
+        els.tokenInput.addEventListener('input', () => {
+            syncTokenStorage();
+            updateActionButtons();
+        });
+
+        els.tokenInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                verifyToken(false);
+            }
+        });
+
+        els.rememberTokenCheck.addEventListener('change', syncTokenStorage);
+
+        // Verificar validez del Token
+        async function verifyToken(silent = false) {
+            syncTokenStorage();
+            const token = state.token;
+            if (!token) {
+                els.authFeedbackBox.className = 'rounded-xl p-3 text-xs border bg-amber-950/40 border-amber-500/40 text-amber-200';
+                els.authFeedbackBox.innerHTML = `<strong>Falta el token:</strong> Pega tu Personal Access Token en el campo superior antes de verificar.`;
+                els.authFeedbackBox.classList.remove('hidden');
+                if (!silent) showToast('Introduce tu Personal Access Token primero.', 'warning');
+                return;
+            }
+
+            els.verifyTokenBtn.disabled = true;
+            els.verifyBtnLabel.textContent = 'Verificando...';
+            els.authStatusBadge.textContent = 'Verificando...';
+            els.authStatusBadge.className = 'text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-300 border border-gray-700';
+
+            try {
+                const res = await fetch('https://api.github.com/user', {
+                    method: 'GET',
+                    headers: getApiHeaders(token)
+                });
+
+                if (!res.ok) {
+                    const errBody = await res.json().catch(() => ({}));
+                    const apiMsg = errBody.message || res.statusText || 'Error desconocido';
+                    let hint = '';
+
+                    if (res.status === 401) {
+                        hint = 'Token incorrecto, incompleto o caducado. Genera uno nuevo con el botón superior.';
+                    } else if (res.status === 403) {
+                        hint = 'Acceso denegado (403): verifica límite de peticiones o autorización SSO.';
+                    } else {
+                        hint = 'Comprueba tu conexión a internet o bloqueadores hacia api.github.com.';
+                    }
+
+                    throw new Error(`HTTP ${res.status} (${apiMsg}). ${hint}`);
+                }
+
+                const user = await res.json();
+                state.userLogin = user.login;
+
+                const scopesRaw = res.headers.get('X-OAuth-Scopes') || '';
+                state.oauthScopes = scopesRaw;
+                const isFineGrained = token.startsWith('github_pat_');
+                const scopesList = scopesRaw ? scopesRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+                const hasRepoScope = isFineGrained || scopesList.includes('repo') || scopesList.includes('public_repo');
+
+                els.authStatusBadge.textContent = `@${user.login}`;
+                els.authStatusBadge.className = 'text-[11px] font-mono font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+
+                const scopeSummary = isFineGrained
+                    ? 'Fine-Grained PAT · Requiere Contents: Read & Write en el repo'
+                    : (scopesList.length > 0 ? `Scopes activos: ${scopesList.join(', ')}` : 'Sin scopes clásicos detectados');
+
+                els.authFeedbackBox.className = `rounded-xl p-3 text-xs border ${hasRepoScope ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200' : 'bg-red-950/40 border-red-500/40 text-red-200'}`;
+                els.authFeedbackBox.innerHTML = `
+                    <div class="flex items-center gap-2.5">
+                        <img src="${escapeHtml(user.avatar_url)}" alt="${escapeHtml(user.login)}" class="w-8 h-8 rounded-full border border-gray-700 shrink-0" onerror="this.style.display='none'">
+                        <div class="min-w-0 flex-1">
+                            <p class="font-semibold text-white truncate">${escapeHtml(user.name || user.login)} <span class="font-mono text-emerald-400">(@${escapeHtml(user.login)})</span></p>
+                            <p class="text-[11px] opacity-90 truncate">${escapeHtml(scopeSummary)}</p>
+                        </div>
+                    </div>
+                `;
+                els.authFeedbackBox.classList.remove('hidden');
+
+                // Si es Fine-Grained, sugerir Modo 2 o Auto-Fallback
+                if (isFineGrained) {
+                    els.uploadModeSelect.value = 'auto_atomic';
+                }
+
+                if (!silent) {
+                    if (hasRepoScope) {
+                        showToast(`Usuario verificado: @${user.login}`, 'success');
+                    } else {
+                        showToast(`Conectado como @${user.login}, pero el token no tiene scope "repo" para escribir.`, 'error');
+                    }
+                }
+
+                if (!els.repoInput.value.trim()) {
+                    els.repoInput.placeholder = `${user.login}/tu-repositorio`;
+                }
+
+                await fetchUserRepositories(true);
+
+                if (state.owner && state.repo) {
+                    await fetchRepoBranches();
+                    await compareWithRemoteRepo(true);
+                }
+            } catch (err) {
+                state.userLogin = '';
+                state.oauthScopes = '';
+                els.authStatusBadge.textContent = 'Error de acceso';
+                els.authStatusBadge.className = 'text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30';
+
+                els.authFeedbackBox.className = 'rounded-xl p-3 text-xs border bg-red-950/40 border-red-500/40 text-red-200 leading-relaxed';
+                els.authFeedbackBox.innerHTML = `<strong>No se pudo verificar:</strong> ${escapeHtml(err.message)}`;
+                els.authFeedbackBox.classList.remove('hidden');
+
+                if (!silent) showToast('Error al verificar el token de GitHub.', 'error');
+            } finally {
+                els.verifyTokenBtn.disabled = false;
+                els.verifyBtnLabel.textContent = 'Verificar';
+                updateActionButtons();
+            }
+        }
+
+        els.verifyTokenBtn.addEventListener('click', () => verifyToken(false));
+
+        // Cargar repositorios del usuario con indicador de permiso PUSH
+        async function fetchUserRepositories(silent = false) {
+            const token = state.token || sanitizeToken(els.tokenInput.value);
+            if (!token) {
+                if (!silent) showToast('Introduce y verifica tu token primero.', 'warning');
+                return;
+            }
+
+            els.loadReposBtn.disabled = true;
+            try {
+                const res = await fetch('https://api.github.com/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member', {
+                    headers: getApiHeaders(token)
+                });
+
+                if (!res.ok) {
+                    const errBody = await res.json().catch(() => ({}));
+                    throw new Error(errBody.message || `Error ${res.status} al cargar repositorios.`);
+                }
+
+                const repos = await res.json();
+                state.allUserRepos = repos;
+                renderReposDropdown('');
+                els.userReposWrapper.classList.remove('hidden');
+
+                if (!silent) showToast(`${repos.length} repositorios cargados.`, 'success');
+            } catch (err) {
+                if (!silent) showToast(err.message, 'error');
+            } finally {
+                els.loadReposBtn.disabled = false;
+            }
+        }
+
+        function renderReposDropdown(filterText) {
+            const q = filterText.trim().toLowerCase();
+            const filtered = q
+                ? state.allUserRepos.filter(r => r.full_name.toLowerCase().includes(q))
+                : state.allUserRepos;
+
+            els.userReposSelect.innerHTML = `<option value="">-- Selecciona entre ${filtered.length} repositorio(s) --</option>`;
+
+            filtered.forEach(r => {
+                const opt = document.createElement('option');
+                opt.value = r.full_name;
+                opt.dataset.defaultBranch = r.default_branch || 'main';
+                const canPush = r.permissions && r.permissions.push;
+                const permLabel = canPush ? 'PUSH OK' : 'SOLO LECTURA';
+                opt.textContent = `${r.full_name} ${r.private ? '🔒' : '🌐'} (${r.default_branch || 'main'}) · [${permLabel}]`;
+                els.userReposSelect.appendChild(opt);
+            });
+
+            if (state.owner && state.repo) {
+                els.userReposSelect.value = `${state.owner}/${state.repo}`;
+            }
+        }
+
+        els.repoQuickFilter.addEventListener('input', (e) => {
+            renderReposDropdown(e.target.value);
+        });
+
+        els.loadReposBtn.addEventListener('click', () => fetchUserRepositories(false));
+
+        els.userReposSelect.addEventListener('change', async (e) => {
+            const selectedFullName = e.target.value;
+            if (!selectedFullName) return;
+
+            const selectedOpt = e.target.selectedOptions[0];
+            const defaultBranch = selectedOpt?.dataset?.defaultBranch || 'main';
+
+            els.repoInput.value = selectedFullName;
+            els.branchInput.value = defaultBranch;
+            parseRepoInput();
+            await fetchRepoBranches();
+            await compareWithRemoteRepo(false);
+        });
+
+        // Cargar ramas del repositorio
+        async function fetchRepoBranches() {
+            if (!state.owner || !state.repo) return;
+
+            try {
+                const res = await fetch(`https://api.github.com/repos/${state.owner}/${state.repo}/branches?per_page=100`, {
+                    headers: getApiHeaders(state.token)
+                });
+                if (!res.ok) {
+                    els.branchesCountBadge.textContent = '';
+                    return;
+                }
+
+                const branches = await res.json();
+                els.repoBranchesList.innerHTML = branches
+                    .map(b => `<option value="${escapeHtml(b.name)}">`)
+                    .join('');
+                els.branchesCountBadge.textContent = `${branches.length} ${branches.length === 1 ? 'rama' : 'ramas'}`;
+            } catch {
+                els.branchesCountBadge.textContent = '';
+            }
+        }
+
+        // Probar permisos reales de escritura en el repositorio destino
+        async function testRepositoryWritePermissions(silent = false) {
+            if (!state.owner || !state.repo) return false;
+
+            if (!state.token) {
+                els.repoPermissionAlert.className = 'rounded-xl p-3 text-xs border bg-red-950/40 border-red-500/40 text-red-200';
+                els.repoPermissionAlert.innerHTML = `<strong>Sin token:</strong> No has introducido un Personal Access Token en el Paso 1. Sin token solo puedes leer repositorios públicos, no subir archivos.`;
+                els.repoPermissionAlert.classList.remove('hidden');
+                return false;
+            }
+
+            els.testWritePermsBtn.disabled = true;
+            try {
+                const res = await fetch(`https://api.github.com/repos/${state.owner}/${state.repo}`, {
+                    headers: getApiHeaders(state.token)
+                });
+
+                const scopesHeader = res.headers.get('X-OAuth-Scopes') || '';
+                const acceptedScopes = res.headers.get('X-Accepted-OAuth-Scopes') || '';
+
+                if (!res.ok) {
+                    const errBody = await res.json().catch(() => ({}));
+                    throw new Error(`HTTP ${res.status} (${errBody.message || res.statusText}). Verifica que el repositorio exista y tu token tenga acceso a él.`);
+                }
+
+                const repoInfo = await res.json();
+                state.repoData = repoInfo;
+                state.defaultBranch = repoInfo.default_branch || 'main';
+
+                const hasPush = Boolean(repoInfo.permissions && repoInfo.permissions.push);
+                const isFineGrained = state.token.startsWith('github_pat_');
+                const scopesList = scopesHeader ? scopesHeader.split(',').map(s => s.trim()).filter(Boolean) : [];
+                const scopeAllowsWrite = isFineGrained || scopesList.includes('repo') || (!repoInfo.private && scopesList.includes('public_repo'));
+
+                if (!hasPush || !scopeAllowsWrite) {
+                    els.repoPermissionAlert.className = 'rounded-xl p-3 text-xs border bg-red-950/50 border-red-500/50 text-red-200 space-y-1';
+                    els.repoPermissionAlert.innerHTML = `
+                        <p class="font-semibold text-red-300 flex items-center gap-1.5">
+                            <i data-lucide="shield-x" class="w-4 h-4 shrink-0"></i>
+                            ¡PERMISO DE ESCRITURA DENEGADO EN ESTE REPOSITORIO!
+                        </p>
+                        <p>GitHub indica <code class="text-white">permissions.push = ${hasPush}</code> | Scopes del token: <code class="text-white">${escapeHtml(scopesHeader || (isFineGrained ? 'Fine-Grained PAT' : 'ninguno'))}</code>.</p>
+                        <p class="text-red-300/90">Si intentas subir ahora, GitHub devolverá <strong>404 Not Found</strong> al actualizar la rama. Crea un token con permiso <strong>repo</strong> (clásico) o <strong>Contents: Read and write</strong> (Fine-Grained).</p>
+                    `;
+                    els.repoPermissionAlert.classList.remove('hidden');
+                    lucide.createIcons({ root: els.repoPermissionAlert });
+                    if (!silent) showToast('El token es de SOLO LECTURA en este repositorio.', 'error');
+                    return false;
+                }
+
+                // Verificar si el usuario tiene permiso suficiente para ramas protegidas o fine-grained
+                const fineGrainedWarning = isFineGrained
+                    ? `<span class="text-amber-300">Nota Fine-Grained:</span> Si el commit atómico (Modo 1) recibe 404 en <code>refs/heads</code>, la app cambiará automáticamente al <strong>Modo 2 (Contents API)</strong>.`
+                    : `Scopes confirmados: <code>${escapeHtml(scopesHeader)}</code> · Listo para commit atómico o archivo por archivo.`;
+
+                els.repoPermissionAlert.className = 'rounded-xl p-3 text-xs border bg-emerald-950/30 border-emerald-500/35 text-emerald-200 space-y-1';
+                els.repoPermissionAlert.innerHTML = `
+                    <p class="font-semibold text-emerald-300 flex items-center gap-1.5">
+                        <i data-lucide="check-circle-2" class="w-4 h-4 shrink-0"></i>
+                        Permisos de escritura verificados (<code class="text-white">permissions.push = true</code>)
+                    </p>
+                    <p class="text-[11px] opacity-90">${fineGrainedWarning}</p>
+                `;
+                els.repoPermissionAlert.classList.remove('hidden');
+                lucide.createIcons({ root: els.repoPermissionAlert });
+
+                if (!silent) showToast('Permisos de escritura verificados correctamente en el repositorio.', 'success');
+                return true;
+            } catch (err) {
+                els.repoPermissionAlert.className = 'rounded-xl p-3 text-xs border bg-red-950/40 border-red-500/40 text-red-200';
+                els.repoPermissionAlert.innerHTML = `<strong>Error verificando repositorio:</strong> ${escapeHtml(err.message)}`;
+                els.repoPermissionAlert.classList.remove('hidden');
+                if (!silent) showToast(err.message, 'error');
+                return false;
+            } finally {
+                els.testWritePermsBtn.disabled = false;
+            }
+        }
+
+        els.testWritePermsBtn.addEventListener('click', () => testRepositoryWritePermissions(false));
+
+        // Analizar URL o usuario/repositorio
+        function parseRepoInput() {
+            const raw = els.repoInput.value.trim();
+            // Limpiar slashes iniciales/finales del nombre de rama para evitar rutas rotas en refs/heads/
+            const cleanBranch = (els.branchInput.value.trim() || 'main').replace(/^\/+|\/+$/g, '');
+            state.branch = cleanBranch;
+
+            localStorage.setItem('gh_sync_repo', raw);
+            localStorage.setItem('gh_sync_branch', state.branch);
+
+            let owner = '';
+            let repo = '';
+
+            if (raw) {
+                const urlMatch = raw.match(/github\.com\/([^\/\s]+)\/([^\/\s#?]+)/i);
+                if (urlMatch) {
+                    owner = urlMatch[1];
+                    repo = urlMatch[2].replace(/\.git$/i, '');
+                } else {
+                    const clean = raw.replace(/^\/+|\/+$/g, '');
+                    const parts = clean.split('/');
+                    if (parts.length === 2 && parts[0] && parts[1]) {
+                        owner = parts[0];
+                        repo = parts[1].replace(/\.git$/i, '');
+                    }
+                }
+            }
+
+            state.owner = owner;
+            state.repo = repo;
+
+            if (owner && repo) {
+                const fullUrl = `https://github.com/${owner}/${repo}`;
+                els.repoDirectLink.href = `${fullUrl}/tree/${encodeURIComponent(state.branch)}`;
+                els.repoLinkLabel.textContent = `${owner}/${repo}`;
+                els.repoParsedInfo.innerHTML = `<span class="text-emerald-400">✓</span> Destino: <span class="text-gray-200">${escapeHtml(owner)}/${escapeHtml(repo)}</span> <span class="text-gray-500">(${escapeHtml(state.branch)})</span>`;
+                els.refreshComparisonBtn.disabled = false;
+                els.testWritePermsBtn.disabled = false;
+            } else {
+                els.repoDirectLink.href = 'https://github.com';
+                els.repoLinkLabel.textContent = 'Abrir en GitHub';
+                els.repoParsedInfo.textContent = raw ? 'Formato no reconocido. Usa usuario/repositorio o URL de GitHub.' : 'Esperando repositorio válido...';
+                els.refreshComparisonBtn.disabled = true;
+                els.testWritePermsBtn.disabled = true;
+                els.repoPermissionAlert.classList.add('hidden');
+            }
+
+            updateActionButtons();
+        }
+
+        let repoDebounceTimer;
+        els.repoInput.addEventListener('input', () => {
+            parseRepoInput();
+            clearTimeout(repoDebounceTimer);
+            repoDebounceTimer = setTimeout(async () => {
+                if (state.owner && state.repo) {
+                    await fetchRepoBranches();
+                    await compareWithRemoteRepo(true);
+                }
+            }, 600);
+        });
+
+        els.branchInput.addEventListener('input', () => {
+            parseRepoInput();
+            clearTimeout(repoDebounceTimer);
+            repoDebounceTimer = setTimeout(() => {
+                if (state.owner && state.repo) {
+                    compareWithRemoteRepo(true);
+                }
+            }, 600);
+        });
+
+        els.targetPrefixInput.addEventListener('input', () => {
+            if (state.localFiles.length > 0) {
+                recalculateFinalPaths();
+                syncLocalStatusesWithRemoteMap();
+                renderPreview();
+            }
+        });
+
+        els.stripRootCheck.addEventListener('change', () => {
+            if (state.localFiles.length > 0) {
+                recalculateFinalPaths();
+                syncLocalStatusesWithRemoteMap();
+                renderPreview();
+            }
+        });
+
+        els.refreshComparisonBtn.addEventListener('click', () => {
+            if (!state.owner || !state.repo) {
+                showToast('Introduce un repositorio válido primero.', 'warning');
+                return;
+            }
+            compareWithRemoteRepo(false);
+        });
+
+        // Recalcular rutas destino
+        function recalculateFinalPaths() {
+            const prefix = els.targetPrefixInput.value.trim().replace(/^\/+|\/+$/g, '');
+            const stripRoot = els.stripRootCheck.checked;
+
+            const rootSegments = new Set(
+                state.localFiles
+                    .filter(f => f.rawPath.includes('/'))
+                    .map(f => f.rawPath.split('/')[0])
+            );
+            const canStripCommonRoot = stripRoot && rootSegments.size === 1;
+
+            state.localFiles.forEach(item => {
+                let relative = item.rawPath;
+                if (canStripCommonRoot && relative.includes('/')) {
+                    relative = relative.split('/').slice(1).join('/');
+                }
+                item.finalPath = prefix ? `${prefix}/${relative}` : relative;
+            });
+        }
+
+        function isSensitiveFile(filePath) {
+            const fileName = filePath.split('/').pop().toLowerCase();
+            if (fileName === '.env' || fileName.startsWith('.env.') || fileName.endsWith('.env')) return true;
+            if (fileName.endsWith('.pem') || fileName.endsWith('.key') || fileName.endsWith('.p12') || fileName.endsWith('.pfx')) return true;
+            if (fileName.includes('secret') || fileName.includes('credentials') || fileName === 'id_rsa' || fileName === 'id_ed25519') return true;
+            return false;
+        }
+
+        function getActiveExcludePatterns() {
+            const patterns = [];
+            els.ignoreFilters.forEach(cb => {
+                if (cb.checked) {
+                    cb.value.split(',').forEach(p => {
+                        const clean = p.trim();
+                        if (clean) patterns.push(clean);
+                    });
+                }
+            });
+
+            const customRaw = els.customIgnoreInput.value.trim();
+            localStorage.setItem('gh_sync_custom_ignore', customRaw);
+            if (customRaw) {
+                customRaw.split(',').forEach(p => {
+                    const clean = p.trim().replace(/^\/+|\/+$/g, '');
+                    if (clean) patterns.push(clean);
+                });
+            }
+            return patterns;
+        }
+
+        function getExcludeMatchReason(path) {
+            const patterns = getActiveExcludePatterns();
+            const segments = path.split('/');
+            const fileName = segments[segments.length - 1];
+
+            for (const pattern of patterns) {
+                if (pattern === '.env*') {
+                    if (fileName === '.env' || fileName.startsWith('.env.') || fileName.endsWith('.env')) {
+                        return 'Archivo sensible .env excluido';
+                    }
+                } else if (pattern.startsWith('*.')) {
+                    const ext = pattern.slice(1).toLowerCase();
+                    if (fileName.toLowerCase().endsWith(ext)) {
+                        return `Excluido por patrón ${pattern}`;
+                    }
+                } else if (pattern.includes('/')) {
+                    if (path === pattern || path.startsWith(pattern + '/')) {
+                        return `Excluido por ruta ${pattern}`;
+                    }
+                } else if (segments.includes(pattern)) {
+                    return `Excluido por regla "${pattern}"`;
+                }
+            }
+            return '';
+        }
+
+        function applyExclusionRulesToLoadedFiles() {
+            if (state.localFiles.length === 0) return;
+            state.localFiles.forEach(item => {
+                const reason = getExcludeMatchReason(item.rawPath) || getExcludeMatchReason(item.finalPath);
+                item.included = !reason;
+                item.excludeReason = reason;
+            });
+            renderPreview();
+        }
+
+        els.ignoreFilters.forEach(cb => {
+            cb.addEventListener('change', applyExclusionRulesToLoadedFiles);
+        });
+
+        els.applyIgnoreRulesBtn.addEventListener('click', () => {
+            applyExclusionRulesToLoadedFiles();
+            showToast('Reglas de exclusión aplicadas.', 'info');
+        });
+
+        els.customIgnoreInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                applyExclusionRulesToLoadedFiles();
+                showToast('Patrones personalizados aplicados.', 'info');
+            }
+        });
+
+        // Importación de carpeta y Drag & Drop recursivo
+        els.selectFolderBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            els.folderInput.click();
+        });
+
+        els.selectFilesBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            els.filesInput.click();
+        });
+
+        els.dropZone.addEventListener('click', () => {
+            els.folderInput.click();
+        });
+
+        els.folderInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                processFileList(Array.from(e.target.files), true);
+            }
+            e.target.value = '';
+        });
+
+        els.filesInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                processFileList(Array.from(e.target.files), false);
+            }
+            e.target.value = '';
+        });
+
+        ['dragenter', 'dragover'].forEach(evtName => {
+            els.dropZone.addEventListener(evtName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                els.dropZone.classList.add('dropzone-active');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(evtName => {
+            els.dropZone.addEventListener(evtName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                els.dropZone.classList.remove('dropzone-active');
+            });
+        });
+
+        els.dropZone.addEventListener('drop', async (e) => {
+            const items = e.dataTransfer.items;
+            if (!items) return;
+
+            const collectedFiles = [];
+            let hasDirectory = false;
+
+            async function traverseEntry(entry, pathPrefix = '') {
+                if (entry.isFile) {
+                    await new Promise((resolve) => {
+                        entry.file((file) => {
+                            const fullPath = pathPrefix ? `${pathPrefix}/${file.name}` : file.name;
+                            collectedFiles.push({ file, rawPath: fullPath });
+                            resolve();
+                        }, () => resolve());
+                    });
+                } else if (entry.isDirectory) {
+                    hasDirectory = true;
+                    const dirReader = entry.createReader();
+                    const readAllEntries = async () => {
+                        let entries = [];
+                        let batch;
+                        do {
+                            batch = await new Promise((resolve) => {
+                                dirReader.readEntries(resolve, () => resolve([]));
+                            });
+                            entries = entries.concat(batch);
+                        } while (batch.length > 0);
+                        return entries;
+                    };
+
+                    const entries = await readAllEntries();
+                    const nextPrefix = pathPrefix ? `${pathPrefix}/${entry.name}` : entry.name;
+                    for (const child of entries) {
+                        await traverseEntry(child, nextPrefix);
+                    }
+                }
+            }
+
+            const entries = [];
+            for (let i = 0; i < items.length; i++) {
+                const entry = items[i].webkitGetAsEntry ? items[i].webkitGetAsEntry() : null;
+                if (entry) entries.push(entry);
+            }
+
+            if (entries.length > 0) {
+                showToast('Escaneando carpetas y subcarpetas...', 'info');
+                for (const entry of entries) {
+                    await traverseEntry(entry, '');
+                }
+                ingestNormalizedFiles(collectedFiles, hasDirectory);
+            } else if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                processFileList(Array.from(e.dataTransfer.files), false);
+            }
+        });
+
+        function processFileList(filesArray, isFolderSelection) {
+            const normalized = filesArray.map(file => ({
+                file,
+                rawPath: file.webkitRelativePath || file.name
+            }));
+            ingestNormalizedFiles(normalized, isFolderSelection);
+        }
+
+        async function ingestNormalizedFiles(items, isFolderSelection) {
+            if (items.length === 0) {
+                showToast('No se detectaron archivos en la selección.', 'warning');
+                return;
+            }
+
+            state.collapsedFolders.clear();
+            state.localFiles = items.map((item, idx) => {
+                const sensitive = isSensitiveFile(item.rawPath);
+                const excludeReason = getExcludeMatchReason(item.rawPath);
+                return {
+                    id: `file_${idx}_${Date.now()}`,
+                    file: item.file,
+                    rawPath: item.rawPath,
+                    finalPath: item.rawPath,
+                    size: item.file.size,
+                    status: 'unknown',
+                    remoteSha: null,
+                    remoteSize: null,
+                    included: !excludeReason,
+                    excludeReason,
+                    isSensitive: sensitive,
+                    isFolderOrigin: isFolderSelection
+                };
+            });
+
+            recalculateFinalPaths();
+            els.inspectionSection.classList.remove('hidden');
+
+            const excludedCount = state.localFiles.filter(f => !f.included).length;
+            if (excludedCount > 0) {
+                showToast(`${items.length} archivos detectados (${excludedCount} descartados automáticamente por seguridad/filtros).`, 'info');
+            }
+
+            if (state.owner && state.repo) {
+                await compareWithRemoteRepo(false);
+            } else {
+                renderPreview();
+                showToast(`${state.localFiles.length} archivos listos. Elige tu repositorio destino.`, 'info');
+            }
+        }
+
+        function syncLocalStatusesWithRemoteMap() {
+            if (!state.owner || !state.repo) {
+                state.localFiles.forEach(item => {
+                    item.status = 'unknown';
+                    item.remoteSha = null;
+                    item.remoteSize = null;
+                });
+                return;
+            }
+
+            state.localFiles.forEach(item => {
+                if (state.remoteFilesMap.has(item.finalPath)) {
+                    const remoteInfo = state.remoteFilesMap.get(item.finalPath);
+                    item.status = 'update';
+                    item.remoteSha = remoteInfo.sha;
+                    item.remoteSize = remoteInfo.size;
+                } else {
+                    item.status = 'new';
+                    item.remoteSha = null;
+                    item.remoteSize = null;
+                }
+            });
+        }
+
+        // Comparar con repositorio remoto y comprobar permisos reales
+        async function compareWithRemoteRepo(silent = false) {
+            if (!state.owner || !state.repo) return;
+
+            els.inspectionSection.classList.remove('hidden');
+            els.comparisonSubtitle.textContent = `Analizando archivos existentes y permisos en ${state.owner}/${state.repo} (${state.branch})...`;
+            els.refreshComparisonBtn.disabled = true;
+
+            try {
+                // Comprobar permisos del repositorio si hay token
+                if (state.token) {
+                    await testRepositoryWritePermissions(true);
+                }
+
+                const treeUrl = `https://api.github.com/repos/${state.owner}/${state.repo}/git/trees/${encodeURIComponent(state.branch)}?recursive=1`;
+                const treeRes = await fetch(treeUrl, { headers: getApiHeaders(state.token) });
+
+                state.remoteFilesMap.clear();
+                state.isRepoEmpty = false;
+
+                if (treeRes.ok) {
+                    const treeData = await treeRes.json();
+                    if (Array.isArray(treeData.tree)) {
+                        treeData.tree.forEach(node => {
+                            if (node.type === 'blob') {
+                                state.remoteFilesMap.set(node.path, {
+                                    sha: node.sha,
+                                    size: typeof node.size === 'number' ? node.size : 0
+                                });
+                            }
+                        });
+                    }
+                    els.comparisonSubtitle.textContent = `Repositorio ${state.owner}/${state.repo}@${state.branch}: ${state.remoteFilesMap.size} archivos actuales en GitHub`;
+                } else if (treeRes.status === 409 || treeRes.status === 404) {
+                    state.isRepoEmpty = true;
+                    els.comparisonSubtitle.textContent = `La rama "${state.branch}" no existe todavía o el repositorio está vacío (se creará al subir).`;
+                } else {
+                    throw new Error(`No se pudo leer la rama "${state.branch}" (HTTP ${treeRes.status}).`);
+                }
+
+                syncLocalStatusesWithRemoteMap();
+                renderPreview();
+                if (!silent) {
+                    showToast(`Análisis completado: ${state.remoteFilesMap.size} archivos existentes en GitHub.`, 'success');
+                }
+            } catch (err) {
+                if (!silent) showToast(err.message, 'error');
+                els.comparisonSubtitle.textContent = `Error al verificar remoto: ${err.message}`;
+                state.localFiles.forEach(item => {
+                    item.status = 'unknown';
+                    item.remoteSha = null;
+                    item.remoteSize = null;
+                });
+                renderPreview();
+            } finally {
+                els.refreshComparisonBtn.disabled = false;
+                updateActionButtons();
+            }
+        }
+
+        function formatBytes(bytes) {
+            if (typeof bytes !== 'number' || isNaN(bytes) || bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+        }
+
+        function getCombinedEntries() {
+            const entries = [];
+            const localFinalPaths = new Set();
+
+            state.localFiles.forEach(item => {
+                localFinalPaths.add(item.finalPath);
+                let effectiveStatus = 'new';
+                if (!item.included) {
+                    effectiveStatus = 'excluded';
+                } else if (item.status === 'update') {
+                    effectiveStatus = 'update';
+                } else {
+                    effectiveStatus = 'new';
+                }
+
+                entries.push({
+                    kind: 'local',
+                    id: item.id,
+                    finalPath: item.finalPath,
+                    rawPath: item.rawPath,
+                    size: item.size,
+                    remoteSize: item.remoteSize,
+                    remoteSha: item.remoteSha,
+                    included: item.included,
+                    excludeReason: item.excludeReason,
+                    isSensitive: item.isSensitive,
+                    effectiveStatus
+                });
+            });
+
+            state.remoteFilesMap.forEach((remoteInfo, remotePath) => {
+                if (!localFinalPaths.has(remotePath)) {
+                    entries.push({
+                        kind: 'remote_only',
+                        id: `remote_${remotePath}`,
+                        finalPath: remotePath,
+                        rawPath: null,
+                        size: remoteInfo.size,
+                        remoteSize: remoteInfo.size,
+                        remoteSha: remoteInfo.sha,
+                        included: false,
+                        excludeReason: '',
+                        isSensitive: false,
+                        effectiveStatus: 'remote_only'
+                    });
+                }
+            });
+
+            return entries;
+        }
+
+        function buildHierarchyTree(entriesList) {
+            const root = { name: '', path: '', folders: new Map(), files: [] };
+
+            entriesList.forEach(item => {
+                const parts = item.finalPath.split('/');
+                let currentNode = root;
+                let accPath = '';
+
+                for (let i = 0; i < parts.length - 1; i++) {
+                    const folderName = parts[i];
+                    accPath = accPath ? `${accPath}/${folderName}` : folderName;
+                    if (!currentNode.folders.has(folderName)) {
+                        currentNode.folders.set(folderName, {
+                            name: folderName,
+                            path: accPath,
+                            folders: new Map(),
+                            files: []
+                        });
+                    }
+                    currentNode = currentNode.folders.get(folderName);
+                }
+
+                currentNode.files.push(item);
+            });
+
+            return root;
+        }
+
+        function collectNodeFiles(node) {
+            let result = [...node.files];
+            node.folders.forEach(subNode => {
+                result = result.concat(collectNodeFiles(subNode));
+            });
+            return result;
+        }
+
+        function getDestinationLocationLabel(item) {
+            const parts = item.finalPath.split('/');
+            const folderPath = parts.length > 1 ? `/${parts.slice(0, -1).join('/')}` : '/ (Raíz del repo)';
+
+            if (item.effectiveStatus === 'new') {
+                return `Se creará en: <span class="text-emerald-300">${escapeHtml(folderPath)}</span> <span class="text-gray-500">→ /${escapeHtml(item.finalPath)}</span>`;
+            }
+            if (item.effectiveStatus === 'update') {
+                const shaShort = item.remoteSha ? ` · SHA actual: ${item.remoteSha.slice(0, 7)}` : '';
+                return `Sobrescribirá en: <span class="text-amber-300">/${escapeHtml(item.finalPath)}</span><span class="text-gray-500">${shaShort}</span>`;
+            }
+            if (item.effectiveStatus === 'remote_only') {
+                const shaShort = item.remoteSha ? ` · SHA: ${item.remoteSha.slice(0, 7)}` : '';
+                return `Existente en repo: <span class="text-sky-300/80">/${escapeHtml(item.finalPath)}</span><span class="text-gray-500">${shaShort} (sin cambios)</span>`;
+            }
+            const reasonText = item.excludeReason || 'Desmarcado manualmente';
+            return `Destino omitido: <span class="text-gray-400">/${escapeHtml(item.finalPath)}</span> · <span class="text-red-400">${escapeHtml(reasonText)}</span>`;
+        }
+
+        function renderPreview() {
+            const combinedEntries = getCombinedEntries();
+            const includedFiles = state.localFiles.filter(f => f.included);
+            const excludedFiles = state.localFiles.filter(f => !f.included);
+
+            const newCount = includedFiles.filter(f => f.status !== 'update').length;
+            const updateCount = includedFiles.filter(f => f.status === 'update').length;
+            const remoteOnlyCount = combinedEntries.filter(e => e.effectiveStatus === 'remote_only').length;
+            const excludedCount = excludedFiles.length;
+            const totalBytes = includedFiles.reduce((acc, f) => acc + f.size, 0);
+
+            els.statNew.textContent = newCount;
+            els.statUpdate.textContent = updateCount;
+            els.statRemoteOnly.textContent = remoteOnlyCount;
+            els.statExcluded.textContent = excludedCount;
+            els.statSize.textContent = formatBytes(totalBytes);
+
+            els.pushBtnLabel.textContent = includedFiles.length > 0
+                ? `Subir ${includedFiles.length} archivo${includedFiles.length === 1 ? '' : 's'} (${newCount} nuevos, ${updateCount} act.)`
+                : 'Selecciona al menos 1 archivo';
+
+            // Alerta de sensibles activos
+            const activeSensitive = includedFiles.filter(f => f.isSensitive);
+            if (activeSensitive.length > 0) {
+                els.sensitiveAlertBanner.classList.remove('hidden');
+                els.sensitiveActiveCount.textContent = activeSensitive.length;
+                els.sensitiveFilesListPreview.textContent = activeSensitive.map(f => `/${f.finalPath}`).join('  •  ');
+            } else {
+                els.sensitiveAlertBanner.classList.add('hidden');
+            }
+
+            // Carpetas destino
+            const folderSet = new Set();
+            includedFiles.forEach(f => {
+                const parts = f.finalPath.split('/');
+                if (parts.length > 1) {
+                    let current = '';
+                    for (let i = 0; i < parts.length - 1; i++) {
+                        current = current ? `${current}/${parts[i]}` : parts[i];
+                        folderSet.add(current);
+                    }
+                }
+            });
+
+            const sortedFolders = Array.from(folderSet).sort();
+            els.folderCountLabel.textContent = `${sortedFolders.length} ${sortedFolders.length === 1 ? 'carpeta' : 'carpetas'}`;
+
+            if (includedFiles.length === 0 && remoteOnlyCount > 0) {
+                els.foldersPills.innerHTML = `<span class="text-xs text-gray-500 italic">Mostrando archivos actuales del repositorio. Importa tu carpeta local en el Paso 3 para comparar.</span>`;
+            } else if (sortedFolders.length === 0) {
+                els.foldersPills.innerHTML = `<span class="text-xs text-gray-400 italic">Archivos en la raíz del repositorio (<code class="text-emerald-400">/</code>)</span>`;
+            } else {
+                els.foldersPills.innerHTML = sortedFolders.map(folder => `
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-900 border border-gray-800 text-[11px] font-mono text-gray-300">
+                        <i data-lucide="folder" class="w-3 h-3 text-amber-400/80"></i>
+                        /${escapeHtml(folder)}/
+                    </span>
+                `).join('');
+            }
+
+            // Filtrado
+            const query = state.searchQuery.toLowerCase();
+            const filtered = combinedEntries.filter(item => {
+                if (state.currentFilter === 'new' && item.effectiveStatus !== 'new') return false;
+                if (state.currentFilter === 'update' && item.effectiveStatus !== 'update') return false;
+                if (state.currentFilter === 'remote_only' && item.effectiveStatus !== 'remote_only') return false;
+                if (state.currentFilter === 'excluded' && item.effectiveStatus !== 'excluded') return false;
+                if (state.currentFilter === 'sensitive' && !item.isSensitive) return false;
+                if (query && !item.finalPath.toLowerCase().includes(query)) return false;
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                els.filesTreeContainer.innerHTML = `
+                    <div class="p-8 text-center text-gray-500 text-xs">
+                        No hay archivos que coincidan con el filtro seleccionado.
+                    </div>
+                `;
+            } else if (state.viewMode === 'flat') {
+                const sortedFlat = [...filtered].sort((a, b) => a.finalPath.localeCompare(b.finalPath));
+                els.filesTreeContainer.innerHTML = sortedFlat.map(item => renderFileRowHtml(item, 14, true)).join('');
+            } else {
+                const treeRoot = buildHierarchyTree(filtered);
+                els.filesTreeContainer.innerHTML = renderTreeNodeHtml(treeRoot, 0);
+            }
+
+            bindTreeEvents();
+            lucide.createIcons({ root: els.inspectionSection });
+            updateActionButtons();
+        }
+
+        function renderFileRowHtml(item, indentPx, showFullPathTitle = false) {
+            const fileName = item.finalPath.split('/').pop();
+            const isRemoteOnly = item.kind === 'remote_only';
+
+            let statusBadge = '';
+            if (item.effectiveStatus === 'excluded') {
+                statusBadge = `<span class="px-2 py-0.5 rounded bg-red-500/15 border border-red-500/30 text-red-300 text-[10px] font-semibold tracking-wide">DESCARTADO</span>`;
+            } else if (item.effectiveStatus === 'new') {
+                statusBadge = `<span class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold tracking-wide">SE CREARÁ</span>`;
+            } else if (item.effectiveStatus === 'update') {
+                statusBadge = `<span class="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10px] font-semibold tracking-wide">SE ACTUALIZARÁ</span>`;
+            } else if (item.effectiveStatus === 'remote_only') {
+                statusBadge = `<span class="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[10px] font-semibold tracking-wide">EXISTENTE EN REPO</span>`;
+            }
+
+            const sensitiveTag = item.isSensitive
+                ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px]"><i data-lucide="alert-triangle" class="w-2.5 h-2.5"></i>sensible</span>`
+                : '';
+
+            const sizeDetail = item.effectiveStatus === 'update' && typeof item.remoteSize === 'number'
+                ? `<span class="text-gray-500 text-[10px]" title="Remoto → Local">${formatBytes(item.remoteSize)} → <strong class="text-amber-300">${formatBytes(item.size)}</strong></span>`
+                : `<span class="text-gray-500 text-[11px]">${formatBytes(item.size)}</span>`;
+
+            const controlHtml = isRemoteOnly
+                ? `<span class="w-3.5 h-3.5 inline-flex items-center justify-center text-sky-400/80 shrink-0"><i data-lucide="cloud" class="w-3.5 h-3.5"></i></span>`
+                : `<input type="checkbox"
+                          class="file-checkbox w-3.5 h-3.5 rounded bg-gray-950 border-gray-700 text-emerald-500 focus:ring-0 cursor-pointer shrink-0"
+                          data-file-id="${item.id}"
+                          ${item.included ? 'checked' : ''}>`;
+
+            const primaryTitle = showFullPathTitle ? `/${item.finalPath}` : fileName;
+
+            return `
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pr-4 py-2.5 hover:bg-gray-900/60 transition-colors ${item.effectiveStatus === 'excluded' ? 'opacity-55' : ''}" style="padding-left: ${indentPx}px">
+                    <label class="flex items-start gap-2.5 min-w-0 flex-1 ${isRemoteOnly ? 'cursor-default' : 'cursor-pointer'}">
+                        <div class="mt-0.5">${controlHtml}</div>
+                        <i data-lucide="${isRemoteOnly ? 'file-check-2' : 'file-code-2'}" class="w-4 h-4 mt-0.5 ${item.isSensitive ? 'text-amber-400' : isRemoteOnly ? 'text-sky-400/70' : 'text-gray-400'} shrink-0"></i>
+                        <div class="min-w-0 flex-1 space-y-0.5">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="truncate font-semibold ${item.effectiveStatus === 'excluded' ? 'line-through text-gray-500' : 'text-gray-100'}" title="/${escapeHtml(item.finalPath)}">
+                                    ${escapeHtml(primaryTitle)}
+                                </span>
+                                ${sensitiveTag}
+                            </div>
+                            <div class="text-[11px] text-gray-400 break-all leading-snug">
+                                ${getDestinationLocationLabel(item)}
+                            </div>
+                        </div>
+                    </label>
+                    <div class="flex items-center justify-end gap-2.5 shrink-0 pl-6 sm:pl-0">
+                        ${statusBadge}
+                        <div class="min-w-[4.5rem] text-right">${sizeDetail}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderTreeNodeHtml(node, depth) {
+            let html = '';
+            const sortedFolderNames = Array.from(node.folders.keys()).sort((a, b) => a.localeCompare(b));
+            const sortedFiles = [...node.files].sort((a, b) => a.finalPath.localeCompare(b.finalPath));
+
+            for (const folderName of sortedFolderNames) {
+                const subNode = node.folders.get(folderName);
+                const descendantFiles = collectNodeFiles(subNode);
+                const localDescendants = descendantFiles.filter(f => f.kind === 'local');
+                const allIncluded = localDescendants.length > 0 && localDescendants.every(f => f.included);
+                const someIncluded = localDescendants.some(f => f.included);
+                const isCollapsed = state.collapsedFolders.has(subNode.path) && !state.searchQuery;
+                const indentPx = depth * 18 + 12;
+
+                const folderCheckboxHtml = localDescendants.length > 0
+                    ? `<input type="checkbox"
+                              class="folder-checkbox w-3.5 h-3.5 rounded bg-gray-950 border-gray-600 text-emerald-500 focus:ring-0 cursor-pointer"
+                              data-folder-path="${escapeHtml(subNode.path)}"
+                              ${allIncluded ? 'checked' : ''}
+                              data-indeterminate="${!allIncluded && someIncluded ? 'true' : 'false'}">`
+                    : `<span class="w-3.5 h-3.5 inline-flex items-center justify-center text-sky-400/70"><i data-lucide="cloud" class="w-3 h-3"></i></span>`;
+
+                const folderCountText = localDescendants.length > 0
+                    ? `${localDescendants.filter(f => f.included).length}/${localDescendants.length} locales`
+                    : `${descendantFiles.length} en repo`;
+
+                html += `
+                    <div class="flex items-center justify-between pr-4 py-2 bg-gray-900/50 hover:bg-gray-900/90 transition-colors" style="padding-left: ${indentPx}px">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <button type="button"
+                                    class="folder-toggle-btn p-0.5 text-gray-500 hover:text-gray-200 rounded"
+                                    data-folder-path="${escapeHtml(subNode.path)}">
+                                <i data-lucide="${isCollapsed ? 'chevron-right' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
+                            </button>
+                            ${folderCheckboxHtml}
+                            <i data-lucide="${isCollapsed ? 'folder' : 'folder-open'}" class="w-4 h-4 text-amber-400/90 shrink-0"></i>
+                            <span class="font-semibold text-gray-200 truncate">/${escapeHtml(subNode.path)}/</span>
+                            <span class="text-[10px] text-gray-500">(${folderCountText})</span>
+                        </div>
+                        <span class="text-[10px] text-gray-500 uppercase tracking-wider">Carpeta</span>
+                    </div>
+                `;
+
+                if (!isCollapsed) {
+                    html += renderTreeNodeHtml(subNode, depth + 1);
+                }
+            }
+
+            for (const item of sortedFiles) {
+                const indentPx = depth * 18 + 28;
+                html += renderFileRowHtml(item, indentPx, false);
+            }
+
+            return html;
+        }
+
+        function bindTreeEvents() {
+            els.filesTreeContainer.querySelectorAll('.folder-checkbox').forEach(cb => {
+                if (cb.dataset.indeterminate === 'true') {
+                    cb.indeterminate = true;
+                }
+                cb.addEventListener('change', (e) => {
+                    const folderPath = e.target.dataset.folderPath;
+                    const checked = e.target.checked;
+                    state.localFiles.forEach(item => {
+                        if (item.finalPath.startsWith(folderPath + '/')) {
+                            item.included = checked;
+                            item.excludeReason = checked ? '' : 'Desmarcado junto con la carpeta';
+                        }
+                    });
+                    renderPreview();
+                });
+            });
+
+            els.filesTreeContainer.querySelectorAll('.file-checkbox').forEach(cb => {
+                cb.addEventListener('change', (e) => {
+                    const fileId = e.target.dataset.fileId;
+                    const target = state.localFiles.find(f => f.id === fileId);
+                    if (target) {
+                        target.included = e.target.checked;
+                        target.excludeReason = e.target.checked ? '' : 'Desmarcado manualmente';
+                        renderPreview();
+                    }
+                });
+            });
+
+            els.filesTreeContainer.querySelectorAll('.folder-toggle-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const folderPath = btn.dataset.folderPath;
+                    if (state.collapsedFolders.has(folderPath)) {
+                        state.collapsedFolders.delete(folderPath);
+                    } else {
+                        state.collapsedFolders.add(folderPath);
+                    }
+                    renderPreview();
+                });
+            });
+        }
+
+        els.discardAllSensitiveBtn.addEventListener('click', () => {
+            let count = 0;
+            state.localFiles.forEach(item => {
+                if (item.isSensitive && item.included) {
+                    item.included = false;
+                    item.excludeReason = 'Archivo sensible descartado';
+                    count++;
+                }
+            });
+            renderPreview();
+            showToast(`Descartados ${count} archivo(s) sensible(s).`, 'success');
+        });
+
+        els.selectAllBtn.addEventListener('click', () => {
+            state.localFiles.forEach(item => {
+                item.included = true;
+                item.excludeReason = '';
+            });
+            renderPreview();
+        });
+
+        els.deselectAllBtn.addEventListener('click', () => {
+            state.localFiles.forEach(item => {
+                item.included = false;
+                item.excludeReason = 'Desmarcado manualmente';
+            });
+            renderPreview();
+        });
+
+        function escapeHtml(str) {
+            return String(str).replace(/[&<>"']/g, m => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            })[m]);
+        }
+
+        els.filterTabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                els.filterTabs.forEach(t => {
+                    t.classList.remove('bg-gray-800', 'text-white');
+                    t.classList.add('text-gray-400');
+                });
+                tab.classList.add('bg-gray-800', 'text-white');
+                tab.classList.remove('text-gray-400');
+                state.currentFilter = tab.dataset.filter;
+                renderPreview();
+            });
+        });
+
+        els.viewModeTreeBtn.addEventListener('click', () => {
+            state.viewMode = 'tree';
+            els.viewModeTreeBtn.classList.add('bg-gray-800', 'text-white');
+            els.viewModeTreeBtn.classList.remove('text-gray-400');
+            els.viewModeFlatBtn.classList.remove('bg-gray-800', 'text-white');
+            els.viewModeFlatBtn.classList.add('text-gray-400');
+            renderPreview();
+        });
+
+        els.viewModeFlatBtn.addEventListener('click', () => {
+            state.viewMode = 'flat';
+            els.viewModeFlatBtn.classList.add('bg-gray-800', 'text-white');
+            els.viewModeFlatBtn.classList.remove('text-gray-400');
+            els.viewModeTreeBtn.classList.remove('bg-gray-800', 'text-white');
+            els.viewModeTreeBtn.classList.add('text-gray-400');
+            renderPreview();
+        });
+
+        els.fileSearchInput.addEventListener('input', (e) => {
+            state.searchQuery = e.target.value;
+            renderPreview();
+        });
+
+        els.clearProjectBtn.addEventListener('click', () => {
+            state.localFiles = [];
+            els.progressPanel.classList.add('hidden');
+            if (state.remoteFilesMap.size > 0) {
+                renderPreview();
+            } else {
+                els.inspectionSection.classList.add('hidden');
+            }
+            showToast('Archivos importados eliminados.', 'info');
+        });
+
+        function updateActionButtons() {
+            const hasIncludedFiles = state.localFiles.some(f => f.included);
+            const ready = Boolean(state.token && state.owner && state.repo && hasIncludedFiles && !state.isUploading);
+            els.pushToGithubBtn.disabled = !ready;
+        }
+
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const result = reader.result;
+                    const base64 = result.split(',')[1] || '';
+                    resolve(base64);
+                };
+                reader.onerror = () => reject(new Error(`Error leyendo ${file.name}`));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function appendLog(text, type = 'info') {
+            const colors = {
+                info: 'text-gray-400',
+                success: 'text-emerald-400',
+                update: 'text-amber-400',
+                warning: 'text-amber-300',
+                error: 'text-red-400'
+            };
+            const time = new Date().toLocaleTimeString('es-ES', { hour12: false });
+            const formatted = `[${time}] ${text}`;
+            state.rawLogs.push(formatted);
+
+            const line = document.createElement('div');
+            line.className = colors[type] || colors.info;
+            line.textContent = formatted;
+            els.consoleLog.appendChild(line);
+            els.consoleLog.scrollTop = els.consoleLog.scrollHeight;
+        }
+
+        function setProgress(percent, statusHtml) {
+            els.progressBar.style.width = `${percent}%`;
+            els.progressPercentage.textContent = `${Math.round(percent)}%`;
+            if (statusHtml) {
+                els.progressStatusText.innerHTML = statusHtml;
+                lucide.createIcons({ root: els.progressStatusText });
+            }
+        }
+
+        // Copiar informe completo de diagnóstico al portapapeles (con fallback execCommand)
+        els.copyLogBtn.addEventListener('click', () => {
+            const reportHeader = [
+                `=== INFORME GITHUB PROJECT SYNC ===`,
+                `Usuario: ${state.userLogin || 'Desconocido'}`,
+                `Repositorio: ${state.owner}/${state.repo}`,
+                `Rama: ${state.branch}`,
+                `Tipo Token: ${state.token.startsWith('github_pat_') ? 'Fine-Grained PAT' : 'Classic PAT'}`,
+                `Scopes: ${state.oauthScopes || 'N/A'}`,
+                `===================================`,
+                ``
+            ].join('\n');
+
+            const fullReport = reportHeader + state.rawLogs.join('\n');
+            const textarea = document.createElement('textarea');
+            textarea.value = fullReport;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast('Informe completo copiado al portapapeles.', 'success');
+            } catch {
+                showToast('No se pudo copiar el informe.', 'error');
+            } finally {
+                document.body.removeChild(textarea);
+            }
+        });
+
+        // Mostrar caja de diagnóstico técnico detallado cuando ocurre un fallo HTTP
+        function renderHttpDiagnosticError(details) {
+            els.diagnosticErrorBox.innerHTML = `
+                <div class="flex items-start gap-2.5">
+                    <i data-lucide="bug" class="w-4 h-4 text-red-400 shrink-0 mt-0.5"></i>
+                    <div class="space-y-1.5 flex-1 min-w-0">
+                        <p class="font-semibold text-red-300">Diagnóstico técnico del error HTTP ${escapeHtml(String(details.status || 'ERR'))}</p>
+                        <div class="font-mono text-[11px] bg-black/60 border border-red-900/50 rounded-lg p-2.5 space-y-1 break-all text-gray-300">
+                            <div><span class="text-gray-500">Endpoint:</span> ${escapeHtml(details.method || '')} ${escapeHtml(details.endpoint || '')}</div>
+                            <div><span class="text-gray-500">Respuesta API:</span> ${escapeHtml(details.apiMessage || '')}</div>
+                            <div><span class="text-gray-500">X-OAuth-Scopes:</span> ${escapeHtml(details.oauthScopes || '(vacío / Fine-Grained)')}</div>
+                            <div><span class="text-gray-500">X-Accepted-OAuth-Scopes:</span> ${escapeHtml(details.acceptedScopes || '(no especificado)')}</div>
+                        </div>
+                        <p class="text-red-200 leading-relaxed"><strong>Causa probable y solución:</strong> ${escapeHtml(details.suggestion || '')}</p>
+                    </div>
+                </div>
+            `;
+            els.diagnosticErrorBox.classList.remove('hidden');
+            lucide.createIcons({ root: els.diagnosticErrorBox });
+        }
+
+        // MODO 2: Subida mediante Contents API archivo por archivo (compatible con Fine-Grained restrictivos y repos vacíos)
+        async function executeContentsApiUpload(filesToUpload, commitMsg) {
+            const headers = getApiHeaders(state.token, true);
+            const total = filesToUpload.length;
+            let lastCommitUrl = '';
+
+            for (let i = 0; i < total; i++) {
+                const item = filesToUpload[i];
+                const pct = 10 + ((i / total) * 85);
+                setProgress(pct, `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-400"></i> [Contents API] Procesando (${i + 1}/${total}): ${escapeHtml(item.finalPath)}`);
+
+                const encodedPath = item.finalPath.split('/').map(encodeURIComponent).join('/');
+                const contentUrl = `https://api.github.com/repos/${state.owner}/${state.repo}/contents/${encodedPath}`;
+                const base64Content = await fileToBase64(item.file);
+
+                // Obtener SHA actualizado del archivo en la rama destino (si existe)
+                let existingSha = item.remoteSha || null;
+                const checkRes = await fetch(`${contentUrl}?ref=${encodeURIComponent(state.branch)}`, {
+                    headers: getApiHeaders(state.token, false)
+                });
+                if (checkRes.ok) {
+                    const existingData = await checkRes.json();
+                    existingSha = existingData.sha;
+                }
+
+                const payload = {
+                    message: `${commitMsg} (${item.finalPath})`,
+                    content: base64Content,
+                    branch: state.branch
+                };
+                if (existingSha) {
+                    payload.sha = existingSha;
+                }
+
+                const putRes = await fetch(contentUrl, {
+                    method: 'PUT',
+                    headers,
+                    body: JSON.stringify(payload)
+                });
+
+                if (!putRes.ok) {
+                    const errBody = await putRes.json().catch(() => ({}));
+                    const scopesHeader = putRes.headers.get('X-OAuth-Scopes') || '';
+                    const acceptedScopes = putRes.headers.get('X-Accepted-OAuth-Scopes') || '';
+
+                    let suggestion = 'Verifica que el token tenga permiso de escritura sobre este repositorio.';
+                    if (putRes.status === 404) {
+                        suggestion = `GitHub devolvió 404 Not Found en PUT /contents. Esto significa que tu token no tiene permiso de escritura ("repo" en Classic PAT o "Contents: Read and write" en Fine-Grained PAT) o la rama "${state.branch}" no existe si el repo ya tiene otra rama por defecto.`;
+                    } else if (putRes.status === 403) {
+                        suggestion = 'Acceso denegado (403): la rama está protegida o tu token no tiene permiso Contents: Read and write.';
+                    } else if (putRes.status === 422) {
+                        suggestion = 'Conflicto de SHA o rama inexistente (422). Pulsa "Analizar repo" para refrescar los SHA actuales.';
+                    }
+
+                    const error = new Error(`Fallo en /${item.finalPath}: ${errBody.message || putRes.status}`);
+                    error.diagnostic = {
+                        status: putRes.status,
+                        method: 'PUT',
+                        endpoint: contentUrl,
+                        apiMessage: errBody.message || putRes.statusText,
+                        oauthScopes: scopesHeader,
+                        acceptedScopes,
+                        suggestion
+                    };
+                    throw error;
+                }
+
+                const putData = await putRes.json();
+                if (putData.commit && putData.commit.html_url) {
+                    lastCommitUrl = putData.commit.html_url;
+                }
+
+                appendLog(`[${existingSha ? 'ACTUALIZADO' : 'CREADO'}] /${item.finalPath} (Contents API)`, existingSha ? 'update' : 'success');
+            }
+
+            return lastCommitUrl;
+        }
+
+        // MODO 1: Git Data API (1 único commit atómico) con fallback automático a Modo 2 si PATCH refs/heads falla
+        async function executeAtomicGitDataUpload(filesToUpload, commitMsg) {
+            const headers = getApiHeaders(state.token, true);
+            const encodedBranch = encodeURIComponent(state.branch);
+            const refUrl = `https://api.github.com/repos/${state.owner}/${state.repo}/git/ref/heads/${encodedBranch}`;
+            const patchRefUrl = `https://api.github.com/repos/${state.owner}/${state.repo}/git/refs/heads/${encodedBranch}`;
+
+            const refRes = await fetch(refUrl, { headers: getApiHeaders(state.token, false) });
+
+            if (!refRes.ok) {
+                appendLog(`La rama "${state.branch}" no tiene referencia HEAD previa (HTTP ${refRes.status}). Cambiando automáticamente a Contents API...`, 'warning');
+                return await executeContentsApiUpload(filesToUpload, commitMsg);
+            }
+
+            const refData = await refRes.json();
+            const latestCommitSha = refData.object.sha;
+
+            const commitRes = await fetch(`https://api.github.com/repos/${state.owner}/${state.repo}/git/commits/${latestCommitSha}`, {
+                headers: getApiHeaders(state.token, false)
+            });
+            const commitData = await commitRes.json();
+            const baseTreeSha = commitData.tree.sha;
+
+            appendLog(`Rama "${state.branch}" localizada (Commit base: ${latestCommitSha.slice(0, 7)})`, 'info');
+
+            const treeItems = [];
+            const total = filesToUpload.length;
+
+            for (let i = 0; i < total; i++) {
+                const item = filesToUpload[i];
+                const pct = 8 + ((i / total) * 70);
+                setProgress(pct, `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-400"></i> Subiendo blob (${i + 1}/${total}): ${escapeHtml(item.finalPath)}`);
+
+                const base64Content = await fileToBase64(item.file);
+                const blobUrl = `https://api.github.com/repos/${state.owner}/${state.repo}/git/blobs`;
+
+                const blobRes = await fetch(blobUrl, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        content: base64Content,
+                        encoding: 'base64'
+                    })
+                });
+
+                if (!blobRes.ok) {
+                    const errBody = await blobRes.json().catch(() => ({}));
+                    const error = new Error(`Fallo creando blob para /${item.finalPath}: ${errBody.message || blobRes.status}`);
+                    error.diagnostic = {
+                        status: blobRes.status,
+                        method: 'POST',
+                        endpoint: blobUrl,
+                        apiMessage: errBody.message || blobRes.statusText,
+                        oauthScopes: blobRes.headers.get('X-OAuth-Scopes') || '',
+                        acceptedScopes: blobRes.headers.get('X-Accepted-OAuth-Scopes') || '',
+                        suggestion: 'Tu token no tiene permisos de escritura (Contents: Read and write o scope repo).'
+                    };
+                    throw error;
+                }
+
+                const blobData = await blobRes.json();
+                treeItems.push({
+                    path: item.finalPath,
+                    mode: '100644',
+                    type: 'blob',
+                    sha: blobData.sha
+                });
+
+                appendLog(`[${item.status === 'update' ? 'ACTUALIZADO' : 'CREADO'}] /${item.finalPath}`, item.status === 'update' ? 'update' : 'success');
+            }
+
+            setProgress(82, `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-400"></i> Construyendo árbol Git...`);
+            const treesUrl = `https://api.github.com/repos/${state.owner}/${state.repo}/git/trees`;
+            const newTreeRes = await fetch(treesUrl, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    base_tree: baseTreeSha,
+                    tree: treeItems
+                })
+            });
+
+            if (!newTreeRes.ok) {
+                const errBody = await newTreeRes.json().catch(() => ({}));
+                throw new Error(`No se pudo crear el árbol Git: ${errBody.message || newTreeRes.status}`);
+            }
+            const newTreeData = await newTreeRes.json();
+
+            setProgress(90, `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-400"></i> Generando commit atómico...`);
+            const commitsUrl = `https://api.github.com/repos/${state.owner}/${state.repo}/git/commits`;
+            const newCommitRes = await fetch(commitsUrl, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    message: commitMsg,
+                    tree: newTreeData.sha,
+                    parents: [latestCommitSha]
+                })
+            });
+
+            if (!newCommitRes.ok) {
+                const errBody = await newCommitRes.json().catch(() => ({}));
+                throw new Error(`No se pudo crear el commit: ${errBody.message || newCommitRes.status}`);
+            }
+            const newCommitData = await newCommitRes.json();
+
+            setProgress(96, `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-400"></i> Actualizando puntero de rama "${escapeHtml(state.branch)}"...`);
+            const updateRefRes = await fetch(patchRefUrl, {
+                method: 'PATCH',
+                headers,
+                body: JSON.stringify({
+                    sha: newCommitData.sha,
+                    force: false
+                })
+            });
+
+            if (!updateRefRes.ok) {
+                const errBody = await updateRefRes.json().catch(() => ({}));
+                const scopesHeader = updateRefRes.headers.get('X-OAuth-Scopes') || '';
+                const acceptedScopes = updateRefRes.headers.get('X-Accepted-OAuth-Scopes') || '';
+
+                appendLog(`AVISO: PATCH ${patchRefUrl} devolvió HTTP ${updateRefRes.status} (${errBody.message || updateRefRes.statusText}).`, 'warning');
+                appendLog(`Activando FALLBACK AUTOMÁTICO a Modo 2 (Contents API archivo por archivo)...`, 'warning');
+
+                // Fallback automático al Modo 2 para evitar que la subida quede bloqueada por restricciones de git/refs
+                try {
+                    return await executeContentsApiUpload(filesToUpload, commitMsg);
+                } catch (fallbackErr) {
+                    // Si el fallback también falla, mostrar diagnóstico completo de ambos
+                    fallbackErr.diagnostic = {
+                        status: updateRefRes.status,
+                        method: 'PATCH (y fallback PUT /contents)',
+                        endpoint: patchRefUrl,
+                        apiMessage: `${errBody.message || updateRefRes.statusText} | Fallback: ${fallbackErr.message}`,
+                        oauthScopes: scopesHeader,
+                        acceptedScopes,
+                        suggestion: `GitHub bloqueó la escritura tanto en refs/heads/${state.branch} como en /contents. Causa segura: tu token no tiene permisos de escritura ("repo" en Classic Token o "Contents: Read and write" en Fine-Grained Token) o la rama está protegida.`
+                    };
+                    throw fallbackErr;
+                }
+            }
+
+            appendLog(`Commit atómico publicado: ${newCommitData.sha.slice(0, 7)} — "${commitMsg}"`, 'success');
+            return `https://github.com/${state.owner}/${state.repo}/commit/${newCommitData.sha}`;
+        }
+
+        // Ejecutar subida
+        els.pushToGithubBtn.addEventListener('click', async () => {
+            const filesToUpload = state.localFiles.filter(f => f.included);
+            if (!state.token || !state.owner || !state.repo || filesToUpload.length === 0) return;
+
+            state.isUploading = true;
+            state.rawLogs = [];
+            updateActionButtons();
+            els.progressPanel.classList.remove('hidden');
+            els.diagnosticErrorBox.classList.add('hidden');
+            els.commitResultLinkBox.classList.add('hidden');
+            els.consoleLog.innerHTML = '';
+
+            setProgress(2, `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-400"></i> Verificando permisos de escritura en ${escapeHtml(state.owner)}/${escapeHtml(state.repo)}...`);
+
+            // Verificación previa de permisos reales antes de empezar
+            const hasWritePermission = await testRepositoryWritePermissions(true);
+            if (!hasWritePermission) {
+                appendLog(`ALERTA: GitHub reporta que tu token NO tiene permisos de escritura en ${state.owner}/${state.repo}.`, 'warning');
+            }
+
+            const excludedCount = state.localFiles.length - filesToUpload.length;
+            if (excludedCount > 0) {
+                appendLog(`Omitiendo ${excludedCount} archivo(s) descartado(s).`, 'info');
+            }
+
+            const commitMsg = els.commitMessageInput.value.trim() || 'Actualización de proyecto';
+            const mode = els.uploadModeSelect.value;
+
+            try {
+                let resultUrl = '';
+                if (mode === 'contents_api') {
+                    appendLog(`Iniciando subida en Modo 2: Contents API (archivo por archivo)...`, 'info');
+                    resultUrl = await executeContentsApiUpload(filesToUpload, commitMsg);
+                } else {
+                    appendLog(`Iniciando subida en Modo 1: Git Data API (1 commit atómico + auto-fallback)...`, 'info');
+                    resultUrl = await executeAtomicGitDataUpload(filesToUpload, commitMsg);
+                }
+
+                if (resultUrl) {
+                    els.commitResultLinkBox.innerHTML = `
+                        <a href="${resultUrl}" target="_blank" rel="noopener noreferrer"
+                           class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-mono text-emerald-300 transition-colors">
+                            <i data-lucide="git-commit" class="w-3.5 h-3.5"></i>
+                            <span>Ver commit publicado en GitHub</span>
+                            <i data-lucide="external-link" class="w-3 h-3"></i>
+                        </a>
+                    `;
+                    els.commitResultLinkBox.classList.remove('hidden');
+                    lucide.createIcons({ root: els.commitResultLinkBox });
+                }
+
+                setProgress(100, `<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i> <span class="text-emerald-300">¡Sincronización completada con éxito!</span>`);
+                showToast(`Se subieron/actualizaron ${filesToUpload.length} archivos en GitHub.`, 'success');
+
+                await compareWithRemoteRepo(true);
+            } catch (err) {
+                setProgress(100, `<i data-lucide="x-circle" class="w-4 h-4 text-red-400"></i> <span class="text-red-300">Error durante la sincronización</span>`);
+                appendLog(`ERROR FATAL: ${err.message}`, 'error');
+
+                if (err.diagnostic) {
+                    renderHttpDiagnosticError(err.diagnostic);
+                } else {
+                    renderHttpDiagnosticError({
+                        status: 'ERR',
+                        method: mode === 'contents_api' ? 'PUT /contents' : 'PATCH /git/refs',
+                        endpoint: `${state.owner}/${state.repo}@${state.branch}`,
+                        apiMessage: err.message,
+                        oauthScopes: state.oauthScopes,
+                        acceptedScopes: 'repo / public_repo / Contents: Read and write',
+                        suggestion: 'Verifica que el token tenga permiso de escritura sobre este repositorio o prueba cambiar al Modo 2 (Contents API).'
+                    });
+                }
+
+                showToast(err.message, 'error');
+            } finally {
+                state.isUploading = false;
+                updateActionButtons();
+            }
+        });
+
+        // Inicializar al cargar
+        window.addEventListener('DOMContentLoaded', loadSavedSettings);
+    </script>
+</body>
+</html>
