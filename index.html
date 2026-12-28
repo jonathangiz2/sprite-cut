@@ -13,7 +13,7 @@
     }
 
     body {
-      background-color: #071126; /* Azul oscuro por defecto si no está tiles.png */
+      background-color: #071126; /* Azul oscuro por defecto si no está tiles.jpg */
       color: #ffffff;
       font-family: 'Arial Black', Impact, 'Segoe UI', sans-serif;
       min-height: 100vh;
@@ -25,16 +25,16 @@
       position: relative;
     }
 
-    /* Fondo de tiles 32x32 pegados y cubriendo exactamente la pantalla */
+    /* Fondo de tiles.jpg 32x32 pegados y cubriendo toda la pantalla */
     .tile-bg {
       position: fixed;
       inset: 0;
       z-index: -1;
       background-color: #071126;
-      background-image: url('tiles.png');
+      background-image: url('tiles.jpg');
       background-repeat: repeat;
       background-size: 32px 32px;
-      image-rendering: pixelated; /* Mantiene el estilo nítido de 32x32 */
+      image-rendering: pixelated;
       animation: scroll-tiles 2.4s linear infinite;
       opacity: 0;
       transition: opacity 0.4s ease;
@@ -44,7 +44,7 @@
       opacity: 1;
     }
 
-    /* Movimiento diagonal hacia arriba y a la derecha (exactamente 32px para bucle perfecto) */
+    /* Movimiento diagonal hacia arriba y a la derecha */
     @keyframes scroll-tiles {
       from {
         background-position: 0px 0px;
@@ -115,106 +115,113 @@
       border-radius: 14px;
       text-decoration: none;
       font-size: clamp(1.3rem, 3vw, 1.8rem);
-      transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
       cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .btn > span {
+      position: relative;
+      z-index: 2;
     }
 
     .btn:hover {
-      background: linear-gradient(145deg, #525252, #383838);
       border-color: #888888;
       transform: translateY(-3px);
       box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
     }
 
-    /* Efecto de brillo/destello que cruza el botón al pulsar */
+    /* Capa de expansión verde: nace en (--px, --py) y llega a los bordes en verde oscuro */
+    .btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: radial-gradient(
+        circle at var(--px, 50%) var(--py, 50%),
+        #22c55e 0%,
+        #166534 55%,
+        #14532d 100%
+      );
+      clip-path: circle(0% at var(--px, 50%) var(--py, 50%));
+      opacity: 0;
+      transition:
+        clip-path 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 0.22s ease;
+    }
+
+    /* Destello de barrido mientras se mantiene pulsado */
     .btn::after {
       content: '';
       position: absolute;
       top: 0;
-      left: -120%;
-      width: 70%;
+      left: -130%;
+      width: 65%;
       height: 100%;
-      background: linear-gradient(120deg, transparent, rgba(255, 255, 255, 0.55), transparent);
-      transform: skewX(-20deg);
+      z-index: 2;
       pointer-events: none;
+      background: linear-gradient(120deg, transparent, rgba(187, 247, 208, 0.45), transparent);
+      transform: skewX(-22deg);
+      opacity: 0;
     }
 
-    .btn.pressed {
-      background: linear-gradient(145deg, #22c55e, #15803d);
-      border-color: #86efac;
+    /* Estado activo: SOLO mientras está pulsado */
+    .btn.is-holding {
+      transform: scale(0.96);
+      border-color: #22c55e;
       box-shadow:
-        0 0 25px rgba(74, 222, 128, 0.9),
-        0 0 55px rgba(34, 197, 94, 0.55),
-        inset 0 0 18px rgba(255, 255, 255, 0.45);
-      animation: btn-pulse 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        0 0 22px rgba(20, 83, 45, 0.9),
+        inset 0 0 18px rgba(5, 46, 22, 0.75);
     }
 
-    .btn.pressed::after {
-      animation: shine-sweep 0.42s ease-out forwards;
+    .btn.is-holding::before {
+      clip-path: circle(160% at var(--px, 50%) var(--py, 50%));
+      opacity: 1;
     }
 
-    @keyframes btn-pulse {
-      0% { transform: scale(1); }
-      35% { transform: scale(0.92); }
-      75% { transform: scale(1.04); }
-      100% { transform: scale(1); }
+    .btn.is-holding::after {
+      opacity: 1;
+      animation: hold-sweep 0.55s ease-out forwards;
     }
 
-    @keyframes shine-sweep {
-      to { left: 160%; }
+    @keyframes hold-sweep {
+      to { left: 165%; }
     }
 
-    /* Onda de choque doble */
-    .ripple {
-      position: absolute;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(187, 247, 208, 0.95) 0%, rgba(74, 222, 128, 0.7) 40%, rgba(22, 163, 74, 0.2) 70%, transparent 100%);
-      transform: scale(0);
-      animation: ripple-anim 0.55s ease-out forwards;
-      pointer-events: none;
-    }
-
-    @keyframes ripple-anim {
-      to {
-        transform: scale(4.2);
-        opacity: 0;
-      }
-    }
-
-    /* Anillo expansivo neón */
+    /* Anillo externo al tocar */
     .ring {
       position: fixed;
-      width: 24px;
-      height: 24px;
-      border: 3px solid #86efac;
+      width: 22px;
+      height: 22px;
+      border: 3px solid #22c55e;
       border-radius: 50%;
-      transform: translate(-50%, -50%) scale(0.5);
-      box-shadow: 0 0 12px #4ade80;
+      transform: translate(-50%, -50%) scale(0.4);
+      box-shadow: 0 0 14px #14532d;
       pointer-events: none;
       z-index: 999;
-      animation: ring-expand 0.48s ease-out forwards;
+      animation: ring-expand 0.45s ease-out forwards;
     }
 
     @keyframes ring-expand {
       to {
-        transform: translate(-50%, -50%) scale(5.5);
+        transform: translate(-50%, -50%) scale(5);
         opacity: 0;
         border-width: 1px;
       }
     }
 
-    /* Partículas/chispas verdes */
+    /* Chispas verdes oscuras/neón */
     .spark {
       position: fixed;
-      width: 8px;
-      height: 8px;
       border-radius: 50%;
-      background: #86efac;
-      box-shadow: 0 0 10px #4ade80, 0 0 18px #22c55e;
+      background: #4ade80;
+      box-shadow: 0 0 8px #166534, 0 0 14px #14532d;
       pointer-events: none;
       z-index: 1000;
-      animation: spark-fly 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      animation: spark-fly 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
 
     @keyframes spark-fly {
@@ -239,74 +246,95 @@
 
   <main class="grid">
     <!-- PARA AGREGAR MÁS PÁGINAS: solo copia y pega una línea <a> -->
-    <a href="sprite.html" class="btn outlined-text">Sprite</a>
-    <a href="git.html" class="btn outlined-text">Git</a>
+    <a href="sprite.html" class="btn outlined-text"><span>Sprite</span></a>
+    <a href="git.html" class="btn outlined-text"><span>Git</span></a>
   </main>
 
   <script>
-    // Verifica si tiles.png existe; si no, mantiene el fondo azul oscuro limpio
+    // Verifica si tiles.jpg existe; si no, mantiene el fondo azul oscuro limpio
     const tileBg = document.getElementById('tileBg');
     const imgTest = new Image();
     imgTest.onload = () => tileBg.classList.add('loaded');
     imgTest.onerror = () => tileBg.classList.remove('loaded');
     imgTest.src = 'tiles.jpg';
 
-    // Efectos especiales al pulsar
-    function spawnEffects(x, y) {
-      // Anillo expansivo
+    function spawnBurst(x, y) {
       const ring = document.createElement('span');
       ring.className = 'ring';
       ring.style.left = `${x}px`;
       ring.style.top = `${y}px`;
       document.body.appendChild(ring);
-      setTimeout(() => ring.remove(), 500);
+      setTimeout(() => ring.remove(), 480);
 
-      // Chispas verdes radiales
-      const count = 14;
+      const count = 12;
       for (let i = 0; i < count; i++) {
         const spark = document.createElement('span');
         spark.className = 'spark';
         spark.style.left = `${x}px`;
         spark.style.top = `${y}px`;
 
-        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-        const distance = 50 + Math.random() * 75;
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+        const distance = 45 + Math.random() * 65;
         spark.style.setProperty('--dx', `${Math.cos(angle) * distance}px`);
         spark.style.setProperty('--dy', `${Math.sin(angle) * distance}px`);
 
-        const size = 5 + Math.random() * 6;
+        const size = 5 + Math.random() * 5;
         spark.style.width = `${size}px`;
         spark.style.height = `${size}px`;
 
         document.body.appendChild(spark);
-        setTimeout(() => spark.remove(), 520);
+        setTimeout(() => spark.remove(), 500);
       }
     }
 
     document.querySelectorAll('.btn').forEach(btn => {
-      btn.addEventListener('click', function (e) {
+      let holdTimer = null;
+      let navigating = false;
+
+      const setOrigin = (clientX, clientY) => {
+        const rect = btn.getBoundingClientRect();
+        const px = ((clientX - rect.left) / rect.width) * 100;
+        const py = ((clientY - rect.top) / rect.height) * 100;
+        btn.style.setProperty('--px', `${Math.max(0, Math.min(100, px))}%`);
+        btn.style.setProperty('--py', `${Math.max(0, Math.min(100, py))}%`);
+      };
+
+      const releaseHold = () => {
+        clearTimeout(holdTimer);
+        if (!navigating) {
+          btn.classList.remove('is-holding');
+        }
+      };
+
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        setOrigin(e.clientX, e.clientY);
+        btn.classList.remove('is-holding');
+        void btn.offsetWidth; // Reinicia la animación si vuelves a tocar rápido
+        btn.classList.add('is-holding');
+        spawnBurst(e.clientX, e.clientY);
+      });
+
+      btn.addEventListener('pointermove', (e) => {
+        if (btn.classList.contains('is-holding')) {
+          setOrigin(e.clientX, e.clientY);
+        }
+      });
+
+      btn.addEventListener('pointerup', releaseHold);
+      btn.addEventListener('pointercancel', releaseHold);
+      btn.addEventListener('pointerleave', releaseHold);
+
+      btn.addEventListener('click', (e) => {
         e.preventDefault();
-        const url = this.getAttribute('href');
-        const rect = this.getBoundingClientRect();
+        if (navigating) return;
+        navigating = true;
+        const url = btn.getAttribute('href');
 
-        // Onda interna del botón
-        const ripple = document.createElement('span');
-        const size = Math.max(rect.width, rect.height);
-        ripple.style.width = ripple.style.height = `${size}px`;
-        ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
-        ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
-        ripple.classList.add('ripple');
-        this.appendChild(ripple);
-
-        // Efectos globales (anillo + chispas)
-        spawnEffects(e.clientX, e.clientY);
-
-        // Pulso y destello verde
-        this.classList.add('pressed');
-
-        setTimeout(() => {
+        // Deja ver la expansión hacia los bordes en verde oscuro antes de navegar
+        holdTimer = setTimeout(() => {
           window.location.href = url;
-        }, 420);
+        }, 360);
       });
     });
   </script>
